@@ -5,10 +5,11 @@ import { supabase } from "./lib/supabase";
 type Kind = "music" | "jingle" | "commercial";
 type Media = { id: string; title: string; url: string; duration_seconds: number; storage_path?: string | null; kind: Kind };
 type SharedMedia = Media & { genre: string; uploaded_by: string };
-type QueueItem = Media | { id: string; title: string; url: string; duration_seconds: number; kind: "talita"; speechText: string };
+type QueueItem = Media | { id: string; title: string; url: string; duration_seconds: number; kind: "talita"; speechText: string } | { id: string; title: string; url: string; duration_seconds: number; kind: "youtube"; videoId: string };
+declare global { interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void } }
 const GENRES = ["Gospel","Sertanejo","Funk","Pagode","Samba","Forró","Arrocha","Axé","Pop Nacional","Pop Internacional","Rock Nacional","Rock Internacional","MPB","Gaúcha/Regional","Eletrônica","Dance","Hip-Hop/Rap","Reggae","Brega","Flashback"];
 type Props = { stationId: string; playlistId: string | null; demoMode: boolean; onCreatePlaylist: () => Promise<void> };
-const labels: Record<Kind | "talita",string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais", talita: "Locução Talita" };
+const labels: Record<Kind | "talita" | "youtube",string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais", talita: "Locução Talita", youtube: "YouTube" };
 const icons = { music: Music2, jingle: Radio, commercial: Megaphone };
 const shuffle = <T,>(items:T[]) => [...items].sort(()=>Math.random()-0.5);
 const fmt = (v:number) => { const s=Math.max(0,Math.floor(v||0)); return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`; };
@@ -30,6 +31,12 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const [clockVoice,setClockVoice]=useState("");
   const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
   const [elapsed,setElapsed]=useState(0);
+  const [youtubeUrl,setYoutubeUrl]=useState("");
+  const [youtubePlaylistId,setYoutubePlaylistId]=useState("");
+  const [youtubeVideos,setYoutubeVideos]=useState<Array<{id:string;title:string;videoId:string}>>([]);
+  const [youtubeReady,setYoutubeReady]=useState(false);
+  const youtubeHost=useRef<HTMLDivElement>(null);
+  const youtubePlayer=useRef<any>(null);
   const audio=useRef<HTMLAudioElement>(null);
   const queueRef=useRef<QueueItem[]>([]);
   const indexRef=useRef(0);
@@ -39,6 +46,22 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const lastAd=useRef(0);
   const pausedForSpeech=useRef(false);
   const localUrls=useRef<string[]>([]);
+
+  useEffect(()=>{
+    if(window.YT?.Player){setYoutubeReady(true);return;}
+    window.onYouTubeIframeAPIReady=()=>setYoutubeReady(true);
+    if(!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')){const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";document.head.appendChild(script);}
+  },[]);
+  useEffect(()=>{
+    if(!youtubeReady||!youtubeHost.current||youtubePlayer.current)return;
+    youtubePlayer.current=new window.YT.Player(youtubeHost.current,{height:"180",width:"320",videoId:"",playerVars:{controls:1,rel:0,playsinline:1},events:{onStateChange:(event:any)=>{if(event.data===window.YT.PlayerState.ENDED&&generated)void playIndex(indexRef.current+1);if(event.data===window.YT.PlayerState.PLAYING)setPlaying(true);if(event.data===window.YT.PlayerState.PAUSED)setPlaying(false);},onReady:()=>{if(youtubePlaylistId)youtubePlayer.current?.cuePlaylist({listType:"playlist",list:youtubePlaylistId});}}});
+  },[youtubeReady]);
+  useEffect(()=>{
+    if(!youtubePlaylistId||!youtubePlayer.current)return;
+    youtubePlayer.current.cuePlaylist({listType:"playlist",list:youtubePlaylistId});
+    const check=window.setInterval(()=>{const ids=youtubePlayer.current?.getPlaylist?.()||[];if(ids.length){setYoutubeVideos(ids.map((videoId:string,i:number)=>({id:`yt-${videoId}`,title:`YouTube · Faixa ${i+1}`,videoId})));window.clearInterval(check);setNotice(ids.length+" vídeos da playlist do YouTube carregados. Agora gere a programação.");}},500);
+    return()=>window.clearInterval(check);
+  },[youtubePlaylistId,youtubeReady]);
 
   const load=useCallback(async()=>{
     if(demoMode||!supabase){setSharedCatalog([]);setLibrary({music:[],jingle:[],commercial:[]});return;}
@@ -153,8 +176,9 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     finally{setBusy(false);}
   };
   const buildQueue=()=>{
-    const music=shuffle(library.music),jingle=shuffle(library.jingle),commercial=shuffle(library.commercial);
-    if(!music.length)throw new Error("Adicione pelo menos uma música.");
+    const music:QueueItem[]=shuffle([...library.music,...youtubeVideos.map(v=>({id:v.id,title:v.title,url:"",duration_seconds:0,kind:"youtube" as const,videoId:v.videoId}))]);
+    const jingle=shuffle(library.jingle),commercial=shuffle(library.commercial);
+    if(!music.length)throw new Error("Adicione músicas ou carregue uma playlist do YouTube.");
     if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta para gerar a sequência 1 música + 1 vinheta + 1 fala da Talita.");
     const q:QueueItem[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
     const cycles=Math.max(music.length*3,12);
@@ -171,6 +195,12 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     const normalized=next%q.length;indexRef.current=normalized;setIndex(normalized);
     if(hourlyPending.current){hourlyPending.current=false;speakClock(()=>void playIndex(normalized));return;}
     const item=q[normalized];
+    if(item.kind==="youtube"){
+      audio.current?.pause();window.speechSynthesis?.cancel();
+      if(!youtubePlayer.current){setNotice("O player oficial do YouTube ainda está carregando. Aguarde alguns segundos e tente novamente.");return;}
+      youtubePlayer.current.loadVideoById(item.videoId);setPlaying(true);return;
+    }
+    youtubePlayer.current?.stopVideo?.();
     if(item.kind==="talita"){
       if(!("speechSynthesis" in window)){setNotice("A fala da Talita precisa de um mecanismo de voz em português neste navegador.");void playIndex(normalized+1);return;}
       const utter=new SpeechSynthesisUtterance(item.speechText);
@@ -185,6 +215,11 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(!audio.current)return;
     window.speechSynthesis?.cancel();audio.current.src=item.url;audio.current.load();
     try{await audio.current.play();setPlaying(true);}catch{setPlaying(false);setNotice("O navegador bloqueou o áudio. Clique em INICIAR PROGRAMAÇÃO para liberar a reprodução.");}
+  };
+  const addYoutubePlaylist=()=>{
+    const match=youtubeUrl.match(/[?&]list=([a-zA-Z0-9_-]+)/)||youtubeUrl.match(/youtu\\.be\\/.*[?&]list=([a-zA-Z0-9_-]+)/);
+    if(!match){setNotice("Cole o link de uma playlist do YouTube (com o parâmetro list=...).");return;}
+    setYoutubeVideos([]);setYoutubePlaylistId(match[1]);setNotice("Carregando a lista oficial do YouTube...");
   };
   const generate=()=>{
     try{
@@ -256,7 +291,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       <label className="auto-upload"><Upload size={15}/> ADICIONAR VINHETAS<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library.jingle.length>=30} onChange={e=>void addFiles("jingle",e)}/></label>
     </div>
     {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}
-    <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
+    <div className="auto-youtube-box"><div><span className="eyebrow">MÚSICAS DO YOUTUBE</span><strong>Adicionar playlist por link</strong><small>Cole o endereço de uma playlist pública do YouTube.</small></div><div className="auto-youtube-input"><input value={youtubeUrl} onChange={e=>setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/playlist?list=..." /><button className="secondary" onClick={addYoutubePlaylist} disabled={!youtubeUrl.trim()}>CARREGAR LISTA</button></div>{youtubeVideos.length>0&&<small>{youtubeVideos.length} vídeos adicionados à programação musical.</small>}<div className="youtube-player-frame"><div ref={youtubeHost}/></div></div>
+    <details className="auto-library-details"><summary>ABRIR BIBLIOTECA DE MÚSICAS, VINHETAS E COMERCIAIS</summary><div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div></details>
     <div className="auto-settings">
       <div><span className="eyebrow">INTERVALO COMERCIAL</span><h3>Quando inserir os comerciais?</h3><p>O comercial entra ao final da faixa em andamento, seguido de uma vinheta.</p></div>
       <div className="auto-controls">
