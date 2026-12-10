@@ -36,3 +36,12 @@
 .auto-home-transport{display:flex;gap:9px;flex-wrap:wrap}
 .auto-home-transport button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px}
 @media(max-width:560px){.auto-home-player{padding:13px}.auto-home-transport button{flex:1}}
+
+
+/* Progresso do envio para a biblioteca compartilhada */
+.auto-upload-progress{display:grid;gap:7px;margin:12px 0;padding:12px 14px;border:1px solid var(--border,rgba(255,255,255,.14));border-radius:12px;background:rgba(255,255,255,.035)}
+.auto-upload-progress-top{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px}
+.auto-upload-progress-top strong{color:var(--text,#fff)}
+.auto-upload-progress-top span,.auto-upload-progress small{color:var(--muted,#9ca3af);font-size:11px}
+.auto-upload-progress-track{height:8px;overflow:hidden;border-radius:99px;background:rgba(148,163,184,.2)}
+.auto-upload-progress-track span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#22c55e,#38bdf8);transition:width .25s ease}
