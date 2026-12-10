@@ -4,6 +4,8 @@ import { supabase } from "./lib/supabase";
 
 type Kind = "music" | "jingle" | "commercial";
 type Media = { id: string; title: string; url: string; duration_seconds: number; storage_path?: string | null; kind: Kind };
+type SharedMedia = Media & { genre: string; uploaded_by: string };
+const GENRES = ["Gospel","Sertanejo","Funk","Pagode","Samba","Forró","Arrocha","Axé","Pop Nacional","Pop Internacional","Rock Nacional","Rock Internacional","MPB","Gaúcha/Regional","Eletrônica","Dance","Hip-Hop/Rap","Reggae","Brega","Flashback"];
 type Props = { stationId: string; playlistId: string | null; demoMode: boolean; onCreatePlaylist: () => Promise<void> };
 const labels: Record<Kind,string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais" };
 const icons = { music: Music2, jingle: Radio, commercial: Megaphone };
@@ -13,6 +15,8 @@ const durationOf = (file:File) => new Promise<number>(resolve => { const a=docum
 
 export default function AutoProgramming({ stationId, playlistId, demoMode, onCreatePlaylist }: Props) {
   const [library,setLibrary]=useState<Record<Kind,Media[]>>({music:[],jingle:[],commercial:[]});
+  const [sharedCatalog,setSharedCatalog]=useState<SharedMedia[]>([]);
+  const [selectedGenre,setSelectedGenre]=useState("Gospel");
   const [interval,setIntervalMinutes]=useState(15);
   const [generated,setGenerated]=useState(false);
   const [playing,setPlaying]=useState(false);
@@ -33,18 +37,32 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const localUrls=useRef<string[]>([]);
 
   const load=useCallback(async()=>{
-    if(demoMode||!supabase||!stationId){setLibrary({music:[],jingle:[],commercial:[]});return;}
+    if(demoMode||!supabase){setSharedCatalog([]);setLibrary({music:[],jingle:[],commercial:[]});return;}
+    const {data:catalog,error:catalogError}=await supabase.from("pdcloud_shared_music").select("id,title,genre,storage_path,duration_seconds,uploaded_by").order("title",{ascending:true});
+    if(catalogError){setNotice(catalogError.message);return;}
+    setSharedCatalog((catalog||[]) as SharedMedia[]);
+    if(!stationId){setLibrary({music:[],jingle:[],commercial:[]});return;}
+    const {data:selections,error:selectionError}=await supabase.from("pdcloud_station_music").select("music_id").eq("station_id",stationId);
+    if(selectionError){setNotice(selectionError.message);return;}
+    const selectedIds=(selections||[]).map((x:any)=>x.music_id);
+    const selected=(catalog||[]).filter((x:any)=>selectedIds.includes(x.id));
+    const selectedRows:Media[]=await Promise.all(selected.map(async(row:any)=>{
+      const signed=await supabase!.storage.from("shared-music").createSignedUrl(row.storage_path,3600);
+      return {id:row.id,title:row.title,duration_seconds:row.duration_seconds||0,storage_path:row.storage_path,url:signed.data?.signedUrl||"",kind:"music"};
+    }));
     const {data:lists,error:listError}=await supabase.from("playlists").select("id").eq("station_id",stationId);
     if(listError){setNotice(listError.message);return;}
     const ids=(lists||[]).map((x:any)=>x.id);
-    if(!ids.length){setLibrary({music:[],jingle:[],commercial:[]});return;}
-    const {data,error}=await supabase.from("playlist_items").select("id,title,duration_seconds,storage_path,position,media_type").in("playlist_id",ids).order("position",{ascending:true});
-    if(error){setNotice(error.message);return;}
-    const rows:Media[]=await Promise.all((data||[]).map(async(row:any)=>{
-      const signed=row.storage_path?await supabase!.storage.from("cloud-audio").createSignedUrl(row.storage_path,3600):{data:null};
-      return {id:row.id,title:row.title,duration_seconds:row.duration_seconds||0,storage_path:row.storage_path,url:signed.data?.signedUrl||"",kind:(row.media_type||"music") as Kind};
-    }));
-    setLibrary({music:rows.filter(x=>x.kind==="music"),jingle:rows.filter(x=>x.kind==="jingle"),commercial:rows.filter(x=>x.kind==="commercial")});
+    let privateRows:Media[]=[];
+    if(ids.length){
+      const {data,error}=await supabase.from("playlist_items").select("id,title,duration_seconds,storage_path,position,media_type").in("playlist_id",ids).in("media_type",["jingle","commercial"]).order("position",{ascending:true});
+      if(error){setNotice(error.message);return;}
+      privateRows=await Promise.all((data||[]).map(async(row:any)=>{
+        const signed=row.storage_path?await supabase!.storage.from("cloud-audio").createSignedUrl(row.storage_path,3600):{data:null};
+        return {id:row.id,title:row.title,duration_seconds:row.duration_seconds||0,storage_path:row.storage_path,url:signed.data?.signedUrl||"",kind:(row.media_type||"jingle") as Kind};
+      }));
+    }
+    setLibrary({music:selectedRows,jingle:privateRows.filter(x=>x.kind==="jingle"),commercial:privateRows.filter(x=>x.kind==="commercial")});
   },[demoMode,stationId]);
 
   useEffect(()=>{void load();},[load]);
@@ -59,28 +77,64 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     const limits:Record<Kind,number>={music:1000,jingle:30,commercial:100};
     const remaining=limits[kind]-library[kind].length;
     if(valid.length>remaining){setNotice("Limite da pasta "+labels[kind]+": "+limits[kind]+" arquivos. Restam "+Math.max(0,remaining)+" vaga(s).");return;}
+    if(!demoMode&&(!supabase||!stationId)){setNotice("Selecione uma emissora antes de enviar os arquivos.");return;}
+    if(!demoMode&&kind!=="music"&&!playlistId){setNotice("Crie ou selecione uma playlist para guardar vinhetas e comerciais.");return;}
     setBusy(true);setNotice("");
     try{
-      const added:Media[]=[];
+      const added:Media[]=[];const newCatalog:SharedMedia[]=[];
       for(const file of valid){
         const seconds=await durationOf(file);
-        if(demoMode){const url=URL.createObjectURL(file);localUrls.current.push(url);added.push({id:crypto.randomUUID(),title:file.name,url,duration_seconds:seconds,kind});continue;}
-        if(!supabase||!stationId||!playlistId)throw new Error("Selecione uma emissora e uma playlist antes de enviar os arquivos.");
-        const folder:Record<Kind,string>={music:"Musicas",jingle:"Vinhetas",commercial:"Comerciais"};
-        const path=stationId+"/"+folder[kind]+"/"+crypto.randomUUID()+"-"+safeName(file.name);
-        const up=await supabase.storage.from("cloud-audio").upload(path,file,{contentType:file.type||"audio/mpeg",upsert:false});
-        if(up.error)throw up.error;
-        const row=await supabase.from("playlist_items").insert({playlist_id:playlistId,title:file.name,storage_path:path,duration_seconds:Math.round(seconds),position:library[kind].length+added.length,media_type:kind}).select("id").single();
-        if(row.error)throw row.error;
-        const signed=await supabase.storage.from("cloud-audio").createSignedUrl(path,3600);
-        added.push({id:row.data.id,title:file.name,url:signed.data?.signedUrl||"",storage_path:path,duration_seconds:seconds,kind});
+        if(demoMode){const url=URL.createObjectURL(file);localUrls.current.push(url);const item:Media={id:crypto.randomUUID(),title:file.name,url,duration_seconds:seconds,kind};added.push(item);if(kind==="music")newCatalog.push({...item,genre:selectedGenre,uploaded_by:"demo"});continue;}
+        if(!supabase)throw new Error("Conexão com a nuvem indisponível.");
+        if(kind==="music"){
+          const {data:{user},error:userError}=await supabase.auth.getUser();
+          if(userError||!user)throw new Error("Entre na sua conta para enviar músicas à biblioteca compartilhada.");
+          const path=user.id+"/"+crypto.randomUUID()+"-"+safeName(file.name);
+          const up=await supabase.storage.from("shared-music").upload(path,file,{contentType:file.type||"audio/mpeg",upsert:false});
+          if(up.error)throw up.error;
+          const inserted=await supabase.from("pdcloud_shared_music").insert({title:file.name,genre:selectedGenre,storage_path:path,duration_seconds:Math.round(seconds),uploaded_by:user.id}).select("id,title,genre,storage_path,duration_seconds,uploaded_by").single();
+          if(inserted.error){await supabase.storage.from("shared-music").remove([path]);throw inserted.error;}
+          const selection=await supabase.from("pdcloud_station_music").insert({station_id:stationId,music_id:inserted.data.id,added_by:user.id});
+          if(selection.error){await supabase.from("pdcloud_shared_music").delete().eq("id",inserted.data.id);await supabase.storage.from("shared-music").remove([path]);throw selection.error;}
+          const signed=await supabase.storage.from("shared-music").createSignedUrl(path,3600);
+          const item:Media={id:inserted.data.id,title:file.name,url:signed.data?.signedUrl||"",storage_path:path,duration_seconds:seconds,kind:"music"};
+          added.push(item);newCatalog.push({...item,genre:selectedGenre,uploaded_by:user.id});
+        }else{
+          if(!playlistId)throw new Error("Crie ou selecione uma playlist.");
+          const folder:Record<Kind,string>={music:"Musicas",jingle:"Vinhetas",commercial:"Comerciais"};
+          const path=stationId+"/"+folder[kind]+"/"+crypto.randomUUID()+"-"+safeName(file.name);
+          const up=await supabase.storage.from("cloud-audio").upload(path,file,{contentType:file.type||"audio/mpeg",upsert:false});
+          if(up.error)throw up.error;
+          const row=await supabase.from("playlist_items").insert({playlist_id:playlistId,title:file.name,storage_path:path,duration_seconds:Math.round(seconds),position:library[kind].length+added.length,media_type:kind}).select("id").single();
+          if(row.error){await supabase.storage.from("cloud-audio").remove([path]);throw row.error;}
+          const signed=await supabase.storage.from("cloud-audio").createSignedUrl(path,3600);
+          added.push({id:row.data.id,title:file.name,url:signed.data?.signedUrl||"",storage_path:path,duration_seconds:seconds,kind});
+        }
       }
       setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));
-      setNotice(added.length+" arquivo(s) adicionados em "+labels[kind].toLowerCase()+".");
+      if(newCatalog.length)setSharedCatalog(prev=>[...newCatalog,...prev]);
+      setNotice(kind==="music"?added.length+" música(s) enviadas para a biblioteca compartilhada e adicionadas à sua rádio.":added.length+" arquivo(s) adicionados à pasta "+labels[kind]+".");
     }catch(e){setNotice(e instanceof Error?e.message:"Falha ao adicionar arquivos.");}
     finally{setBusy(false);}
   };
 
+  const addSharedTrack=async(track:SharedMedia)=>{
+    if(library.music.some(item=>item.id===track.id)){setNotice("Esta música já está na biblioteca da sua emissora.");return;}
+    if(library.music.length>=1000){setNotice("Sua emissora já atingiu o limite de 1.000 músicas.");return;}
+    if(demoMode){setLibrary(prev=>({...prev,music:[...prev.music,{...track,kind:"music"}]}));return;}
+    if(!supabase||!stationId){setNotice("Selecione uma emissora primeiro.");return;}
+    setBusy(true);
+    try{
+      const {data:{user},error:userError}=await supabase.auth.getUser();
+      if(userError||!user)throw new Error("Entre na sua conta para adicionar músicas.");
+      const {error}=await supabase.from("pdcloud_station_music").insert({station_id:stationId,music_id:track.id,added_by:user.id});
+      if(error)throw error;
+      const signed=await supabase.storage.from("shared-music").createSignedUrl(track.storage_path||"",3600);
+      setLibrary(prev=>({...prev,music:[...prev.music,{id:track.id,title:track.title,url:signed.data?.signedUrl||"",storage_path:track.storage_path,duration_seconds:track.duration_seconds,kind:"music"}]}));
+      setNotice("Música adicionada à biblioteca da sua emissora.");
+    }catch(e){setNotice(e instanceof Error?e.message:"Não foi possível adicionar a música.");}
+    finally{setBusy(false);}
+  };
   const buildQueue=()=>{
     const {music,jingle,commercial}=library;
     if(!music.length)throw new Error("Adicione pelo menos uma música.");
@@ -135,8 +189,19 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const current=queueRef.current[index]||null;
   const onEnded=()=>{if(!generated)return;void playIndex(indexRef.current+1);};
   const renderLibrary=(kind:Kind)=>{
-    const Icon=icons[kind];const limits:Record<Kind,number>={music:1000,jingle:30,commercial:100};return <div className="auto-library-card" key={kind}>
-      <div className="auto-library-head"><div className="auto-kind-icon"><Icon size={19}/></div><div><strong>{labels[kind]}</strong><small>{library[kind].length} de {limits[kind]} arquivo(s)</small></div></div>
+    const Icon=icons[kind];const limits:Record<Kind,number>={music:1000,jingle:30,commercial:100};
+    if(kind==="music"){
+      const available=sharedCatalog.filter(track=>track.genre===selectedGenre);
+      return <div className="auto-library-card" key={kind}>
+        <div className="auto-library-head"><div className="auto-kind-icon"><Icon size={19}/></div><div><strong>Biblioteca compartilhada de músicas</strong><small>{library.music.length} de 1.000 selecionadas para esta rádio · {sharedCatalog.length} no catálogo geral</small></div></div>
+        <div className="auto-genre-tools"><label>Gênero musical<select className="auto-genre-select" value={selectedGenre} onChange={e=>setSelectedGenre(e.target.value)}>{GENRES.map(genre=><option key={genre} value={genre}>{genre}</option>)}</select></label>
+        <label className="auto-upload"><Upload size={15}/>{busy?"ENVIANDO...":"ENVIAR MÚSICAS"}<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library.music.length>=limits.music} onChange={e=>void addFiles("music",e)}/></label></div>
+        <div className="auto-file-list">{available.length?available.map(track=><div className="auto-catalog-row" key={track.id}><div><strong title={track.title}>{track.title}</strong><small>{fmt(track.duration_seconds)} · compartilhada com todas as rádios</small></div><button className="auto-catalog-add" disabled={busy||library.music.some(item=>item.id===track.id)||library.music.length>=1000} onClick={()=>void addSharedTrack(track)}>{library.music.some(item=>item.id===track.id)?"ADICIONADA":"+ ADICIONAR"}</button></div>):<div className="auto-empty">Ainda não há músicas deste gênero. Envie a primeira e compartilhe com todas as rádios.</div>}</div>
+        <div className="auto-selected-list"><strong>Músicas selecionadas para esta emissora</strong>{library.music.length?library.music.map((track,i)=><div className="auto-file" key={track.id}><span>{String(i+1).padStart(2,"0")}</span><strong title={track.title}>{track.title}</strong><small>{fmt(track.duration_seconds)}</small></div>):<div className="auto-empty">Escolha músicas do catálogo para montar sua programação.</div>}</div>
+      </div>;
+    }
+    return <div className="auto-library-card" key={kind}>
+      <div className="auto-library-head"><div className="auto-kind-icon"><Icon size={19}/></div><div><strong>{labels[kind]} · PRIVADAS</strong><small>{library[kind].length} de {limits[kind]} arquivo(s) da sua emissora</small></div></div>
       <label className="auto-upload"><Upload size={15}/>{busy?"ENVIANDO...":"ADICIONAR ARQUIVOS"}<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library[kind].length>=limits[kind]} onChange={e=>void addFiles(kind,e)}/></label>
       <div className="auto-file-list">{library[kind].length?library[kind].map((f,i)=><div className="auto-file" key={f.id}><span>{String(i+1).padStart(2,"0")}</span><strong title={f.title}>{f.title}</strong><small>{fmt(f.duration_seconds)}</small></div>):<div className="auto-empty">Nenhum arquivo adicionado.</div>}</div>
     </div>;
