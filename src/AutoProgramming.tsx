@@ -149,14 +149,12 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const buildQueue=()=>{
     const {music,jingle,commercial}=library;
     if(!music.length)throw new Error("Adicione pelo menos uma música.");
-    if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta.");
-    if(!commercial.length)throw new Error("Adicione pelo menos um comercial.");
     const q:Media[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
     const cycles=Math.max(music.length*3,12);
     for(let n=0;n<cycles;n++){
       const m=music[mi++%music.length];q.push(m);musicSeconds+=m.duration_seconds||180;
-      q.push(jingle[ji++%jingle.length]);
-      if(musicSeconds>=adAt){q.push(commercial[ci++%commercial.length]);q.push(jingle[ji++%jingle.length]);adAt+=interval*60;}
+      if(jingle.length)q.push(jingle[ji++%jingle.length]);
+      if(commercial.length&&musicSeconds>=adAt){q.push(commercial[ci++%commercial.length]);if(jingle.length)q.push(jingle[ji++%jingle.length]);adAt+=interval*60;}
     }
     return q;
   };
