@@ -21,3 +21,6 @@ Configure em Supabase Authentication > URL Configuration o endereço do GitHub P
 
 ## Antes da operação comercial
 Checkout, cobrança recorrente, webhooks, emissão/validação automática de licenças, heartbeat de dispositivos e integração com o executável Windows ainda exigem implementação server-side. Não estão incluídos nesta versão.
+
+
+Deploy inicial automatizado pelo GitHub Pages.
