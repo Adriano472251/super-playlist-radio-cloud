@@ -82,10 +82,12 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(!demoMode&&kind!=="music"&&!playlistId){setNotice("Crie ou selecione uma playlist para guardar vinhetas e comerciais.");return;}
     setBusy(true);setNotice("");
     if(kind==="music")setUploadProgress({done:0,total:valid.length,file:valid[0]?.name||"",phase:"Preparando envio"});
+    let uploadStage="Preparando arquivos";
     try{
       const added:Media[]=[];const newCatalog:SharedMedia[]=[];
       for(const [fileIndex,file] of valid.entries()){
         if(kind==="music")setUploadProgress({done:fileIndex,total:valid.length,file:file.name,phase:"Enviando para a biblioteca compartilhada"});
+        uploadStage="Lendo duração de "+file.name;
         const seconds=await durationOf(file);
         if(demoMode){const url=URL.createObjectURL(file);localUrls.current.push(url);const item:Media={id:crypto.randomUUID(),title:file.name,url,duration_seconds:seconds,kind};added.push(item);if(kind==="music")newCatalog.push({...item,genre:selectedGenre,uploaded_by:"demo"});continue;}
         if(!supabase)throw new Error("Conexão com a nuvem indisponível.");
@@ -93,10 +95,14 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
           const {data:{user},error:userError}=await supabase.auth.getUser();
           if(userError||!user)throw new Error("Entre na sua conta para enviar músicas à biblioteca compartilhada.");
           const path=user.id+"/"+crypto.randomUUID()+"-"+safeName(file.name);
-          const up=await supabase.storage.from("shared-music").upload(path,file,{contentType:file.type||"audio/mpeg",upsert:false});
+          uploadStage="Enviando arquivo para a nuvem: "+file.name;
+          setUploadProgress({done:fileIndex,total:valid.length,file:file.name,phase:"Transferindo para a biblioteca compartilhada"});
+          const up=await supabase.storage.from("shared-music").upload(path,file,{contentType:file.type||"application/octet-stream",upsert:false});
           if(up.error)throw up.error;
+          uploadStage="Registrando música no catálogo compartilhado: "+file.name;
           const inserted=await supabase.from("pdcloud_shared_music").insert({title:file.name,genre:selectedGenre,storage_path:path,duration_seconds:Math.round(seconds),uploaded_by:user.id}).select("id,title,genre,storage_path,duration_seconds,uploaded_by").single();
           if(inserted.error){await supabase.storage.from("shared-music").remove([path]);throw inserted.error;}
+          uploadStage="Vinculando música à sua emissora: "+file.name;
           const selection=await supabase.from("pdcloud_station_music").insert({station_id:stationId,music_id:inserted.data.id,added_by:user.id});
           if(selection.error){await supabase.from("pdcloud_shared_music").delete().eq("id",inserted.data.id);await supabase.storage.from("shared-music").remove([path]);throw selection.error;}
           const signed=await supabase.storage.from("shared-music").createSignedUrl(path,3600);
@@ -118,7 +124,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));
       if(newCatalog.length)setSharedCatalog(prev=>[...newCatalog,...prev]);
       setNotice(kind==="music"?added.length+" música(s) enviadas para a biblioteca compartilhada e adicionadas à sua rádio.":added.length+" arquivo(s) adicionados à pasta "+labels[kind]+".");
-    }catch(e){setNotice(e instanceof Error?e.message:"Falha ao adicionar arquivos.");}
+    }catch(e){const message=e instanceof Error?e.message:"Falha ao adicionar arquivos.";setNotice(uploadStage+": "+message);}
     finally{setBusy(false);if(kind==="music")setUploadProgress(null);}
   };
 
