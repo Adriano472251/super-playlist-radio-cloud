@@ -6,6 +6,7 @@ import {
   SkipForward, Square, Upload, Volume2, Waves, Wifi,
 } from "lucide-react";
 import { cloudConfigured, supabase } from "./lib/supabase";
+import AdminPanel from "./AdminPanel";
 
 type Station = { id: string; name: string; slug: string; created_at: string };
 type Playlist = { id: string; name: string; created_at: string };
@@ -249,6 +250,8 @@ export default function App() {
       </form>
     </div>
   );
+
+  if (window.location.hash === "#/admin" && session) return <AdminPanel session={session} onSignOut={signOut} />;
 
   return (
     <div className="app-shell">
