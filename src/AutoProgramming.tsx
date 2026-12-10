@@ -23,6 +23,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const [index,setIndex]=useState(0);
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
+  const [uploadProgress,setUploadProgress]=useState<{done:number;total:number;file:string;phase:string}|null>(null);
   const [now,setNow]=useState(new Date());
   const [clockVoice,setClockVoice]=useState("");
   const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
@@ -80,9 +81,11 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(!demoMode&&(!supabase||!stationId)){setNotice("Selecione uma emissora antes de enviar os arquivos.");return;}
     if(!demoMode&&kind!=="music"&&!playlistId){setNotice("Crie ou selecione uma playlist para guardar vinhetas e comerciais.");return;}
     setBusy(true);setNotice("");
+    if(kind==="music")setUploadProgress({done:0,total:valid.length,file:valid[0]?.name||"",phase:"Preparando envio"});
     try{
       const added:Media[]=[];const newCatalog:SharedMedia[]=[];
-      for(const file of valid){
+      for(const [fileIndex,file] of valid.entries()){
+        if(kind==="music")setUploadProgress({done:fileIndex,total:valid.length,file:file.name,phase:"Enviando para a biblioteca compartilhada"});
         const seconds=await durationOf(file);
         if(demoMode){const url=URL.createObjectURL(file);localUrls.current.push(url);const item:Media={id:crypto.randomUUID(),title:file.name,url,duration_seconds:seconds,kind};added.push(item);if(kind==="music")newCatalog.push({...item,genre:selectedGenre,uploaded_by:"demo"});continue;}
         if(!supabase)throw new Error("Conexão com a nuvem indisponível.");
@@ -99,6 +102,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
           const signed=await supabase.storage.from("shared-music").createSignedUrl(path,3600);
           const item:Media={id:inserted.data.id,title:file.name,url:signed.data?.signedUrl||"",storage_path:path,duration_seconds:seconds,kind:"music"};
           added.push(item);newCatalog.push({...item,genre:selectedGenre,uploaded_by:user.id});
+          setUploadProgress({done:fileIndex+1,total:valid.length,file:file.name,phase:"Enviado com sucesso"});
         }else{
           if(!playlistId)throw new Error("Crie ou selecione uma playlist.");
           const folder:Record<Kind,string>={music:"Musicas",jingle:"Vinhetas",commercial:"Comerciais"};
@@ -115,7 +119,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       if(newCatalog.length)setSharedCatalog(prev=>[...newCatalog,...prev]);
       setNotice(kind==="music"?added.length+" música(s) enviadas para a biblioteca compartilhada e adicionadas à sua rádio.":added.length+" arquivo(s) adicionados à pasta "+labels[kind]+".");
     }catch(e){setNotice(e instanceof Error?e.message:"Falha ao adicionar arquivos.");}
-    finally{setBusy(false);}
+    finally{setBusy(false);if(kind==="music")setUploadProgress(null);}
   };
 
   const addSharedTrack=async(track:SharedMedia)=>{
@@ -197,7 +201,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
         <div className="auto-library-head"><div className="auto-kind-icon"><Icon size={19}/></div><div><strong>Biblioteca compartilhada de músicas</strong><small>{library.music.length} de 1.000 selecionadas para esta rádio · {sharedCatalog.length} no catálogo geral</small></div></div>
         <div className="auto-genre-tools"><label>Gênero musical<select className="auto-genre-select" value={selectedGenre} onChange={e=>setSelectedGenre(e.target.value)}>{GENRES.map(genre=><option key={genre} value={genre}>{genre}</option>)}</select></label>
         <label className="auto-upload"><Upload size={15}/>{busy?"ENVIANDO...":"ENVIAR MÚSICAS"}<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library.music.length>=limits.music} onChange={e=>void addFiles("music",e)}/></label></div>
-        <div className="auto-file-list">{available.length?available.map(track=><div className="auto-catalog-row" key={track.id}><div><strong title={track.title}>{track.title}</strong><small>{fmt(track.duration_seconds)} · compartilhada com todas as rádios</small></div><button className="auto-catalog-add" disabled={busy||library.music.some(item=>item.id===track.id)||library.music.length>=1000} onClick={()=>void addSharedTrack(track)}>{library.music.some(item=>item.id===track.id)?"ADICIONADA":"+ ADICIONAR"}</button></div>):<div className="auto-empty">Ainda não há músicas deste gênero. Envie a primeira e compartilhe com todas as rádios.</div>}</div>
+        {uploadProgress&&<div className="auto-upload-progress" role="status"><div className="auto-upload-progress-top"><strong>{uploadProgress.phase}</strong><span>{uploadProgress.done} de {uploadProgress.total} músicas · {Math.round(uploadProgress.done/uploadProgress.total*100)}%</span></div><div className="auto-upload-progress-track"><span style={{width:`${uploadProgress.done/uploadProgress.total*100}%`}} /></div><small>{uploadProgress.file}</small></div>}\n        <div className="auto-file-list">{available.length?available.map(track=><div className="auto-catalog-row" key={track.id}><div><strong title={track.title}>{track.title}</strong><small>{fmt(track.duration_seconds)} · compartilhada com todas as rádios</small></div><button className="auto-catalog-add" disabled={busy||library.music.some(item=>item.id===track.id)||library.music.length>=1000} onClick={()=>void addSharedTrack(track)}>{library.music.some(item=>item.id===track.id)?"ADICIONADA":"+ ADICIONAR"}</button></div>):<div className="auto-empty">Ainda não há músicas deste gênero. Envie a primeira e compartilhe com todas as rádios.</div>}</div>
         <div className="auto-selected-list"><strong>Músicas selecionadas para esta emissora</strong>{library.music.length?library.music.map((track,i)=><div className="auto-file" key={track.id}><span>{String(i+1).padStart(2,"0")}</span><strong title={track.title}>{track.title}</strong><small>{fmt(track.duration_seconds)}</small></div>):<div className="auto-empty">Escolha músicas do catálogo para montar sua programação.</div>}</div>
       </div>;
     }
