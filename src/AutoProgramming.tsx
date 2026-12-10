@@ -4,14 +4,14 @@ import { supabase } from "./lib/supabase";
 
 type Kind = "music" | "jingle" | "commercial";
 type Media = { id: string; title: string; url: string; duration_seconds: number; storage_path?: string | null; kind: Kind };
-type Props = { stationId: string; playlistId: string | null; demoMode: boolean };
+type Props = { stationId: string; playlistId: string | null; demoMode: boolean; onCreatePlaylist: () => Promise<void> };
 const labels: Record<Kind,string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais" };
 const icons = { music: Music2, jingle: Radio, commercial: Megaphone };
 const fmt = (v:number) => { const s=Math.max(0,Math.floor(v||0)); return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`; };
 const safeName = (v:string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9._-]+/g,"-").slice(-100);
 const durationOf = (file:File) => new Promise<number>(resolve => { const a=document.createElement("audio"); const u=URL.createObjectURL(file); a.onloadedmetadata=()=>{const d=Number.isFinite(a.duration)?a.duration:0;URL.revokeObjectURL(u);resolve(d)};a.onerror=()=>{URL.revokeObjectURL(u);resolve(0)};a.src=u; });
 
-export default function AutoProgramming({ stationId, playlistId, demoMode }: Props) {
+export default function AutoProgramming({ stationId, playlistId, demoMode, onCreatePlaylist }: Props) {
   const [library,setLibrary]=useState<Record<Kind,Media[]>>({music:[],jingle:[],commercial:[]});
   const [interval,setIntervalMinutes]=useState(15);
   const [generated,setGenerated]=useState(false);
@@ -137,7 +137,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode }: Pro
   return <section className="auto-program">
     <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>Organize músicas, vinhetas e comerciais. Gere a sequência e deixe o player executar.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
     {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
-    <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
+    {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}\n    <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
     <div className="auto-settings">
       <div><span className="eyebrow">INTERVALO COMERCIAL</span><h3>Quando inserir os comerciais?</h3><p>O comercial entra ao final da faixa em andamento, seguido de uma vinheta.</p></div>
       <div className="auto-controls">
