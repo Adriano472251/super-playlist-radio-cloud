@@ -5,9 +5,10 @@ import { supabase } from "./lib/supabase";
 type Kind = "music" | "jingle" | "commercial";
 type Media = { id: string; title: string; url: string; duration_seconds: number; storage_path?: string | null; kind: Kind };
 type SharedMedia = Media & { genre: string; uploaded_by: string };
+type QueueItem = Media | { id: string; title: string; url: string; duration_seconds: number; kind: "talita"; speechText: string };
 const GENRES = ["Gospel","Sertanejo","Funk","Pagode","Samba","Forró","Arrocha","Axé","Pop Nacional","Pop Internacional","Rock Nacional","Rock Internacional","MPB","Gaúcha/Regional","Eletrônica","Dance","Hip-Hop/Rap","Reggae","Brega","Flashback"];
 type Props = { stationId: string; playlistId: string | null; demoMode: boolean; onCreatePlaylist: () => Promise<void> };
-const labels: Record<Kind,string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais" };
+const labels: Record<Kind | "talita",string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais", talita: "Locução Talita" };
 const icons = { music: Music2, jingle: Radio, commercial: Megaphone };
 const shuffle = <T,>(items:T[]) => [...items].sort(()=>Math.random()-0.5);
 const fmt = (v:number) => { const s=Math.max(0,Math.floor(v||0)); return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`; };
@@ -30,7 +31,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
   const [elapsed,setElapsed]=useState(0);
   const audio=useRef<HTMLAudioElement>(null);
-  const queueRef=useRef<Media[]>([]);
+  const queueRef=useRef<QueueItem[]>([]);
   const indexRef=useRef(0);
   const startAt=useRef(0);
   const spokenMinute=useRef("");
@@ -153,19 +154,34 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const buildQueue=()=>{
     const music=shuffle(library.music),jingle=shuffle(library.jingle),commercial=shuffle(library.commercial);
     if(!music.length)throw new Error("Adicione pelo menos uma música.");
-    const q:Media[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
+    if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta para gerar a sequência 1 música + 1 vinheta + 1 fala da Talita.");
+    const q:QueueItem[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
     const cycles=Math.max(music.length*3,12);
     for(let n=0;n<cycles;n++){
       const m=music[mi++%music.length];q.push(m);musicSeconds+=m.duration_seconds||180;
-      if(jingle.length)q.push(jingle[ji++%jingle.length]);
-      if(commercial.length&&musicSeconds>=adAt){q.push(commercial[ci++%commercial.length]);if(jingle.length)q.push(jingle[ji++%jingle.length]);adAt+=interval*60;}
+      q.push(jingle[ji++%jingle.length]);
+      q.push({id:`talita-${n}`,title:"Talita — chamada da programação",url:"",duration_seconds:0,kind:"talita",speechText:"Você está ouvindo a Playlist Digital Cloud. Música boa e programação feita para você. Fique ligado!"});
+      if(commercial.length&&musicSeconds>=adAt){q.push(commercial[ci++%commercial.length]);adAt+=interval*60;}
     }
     return q;
   };
   const playIndex=async(next:number)=>{
-    const q=queueRef.current;if(!q.length||!audio.current)return;
+    const q=queueRef.current;if(!q.length)return;
     const normalized=next%q.length;indexRef.current=normalized;setIndex(normalized);
-    const item=q[normalized];audio.current.src=item.url;audio.current.load();
+    const item=q[normalized];
+    if(item.kind==="talita"){
+      if(!("speechSynthesis" in window)){setNotice("A fala da Talita precisa de um mecanismo de voz em português neste navegador.");void playIndex(normalized+1);return;}
+      const utter=new SpeechSynthesisUtterance(item.speechText);
+      utter.lang="pt-BR";utter.rate=0.94;utter.pitch=1.04;
+      const talitaVoice=voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang));
+      if(talitaVoice)utter.voice=talitaVoice;
+      utter.onstart=()=>setPlaying(true);
+      utter.onend=()=>{setPlaying(false);void playIndex(indexRef.current+1);};
+      utter.onerror=()=>{setPlaying(false);setNotice("Não foi possível reproduzir a fala da Talita neste navegador.");void playIndex(indexRef.current+1);};
+      window.speechSynthesis.cancel();window.speechSynthesis.speak(utter);return;
+    }
+    if(!audio.current)return;
+    window.speechSynthesis?.cancel();audio.current.src=item.url;audio.current.load();
     try{await audio.current.play();setPlaying(true);}catch{setPlaying(false);setNotice("O navegador bloqueou o áudio. Clique em INICIAR PROGRAMAÇÃO para liberar a reprodução.");}
   };
   const generate=()=>{
@@ -183,9 +199,9 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const speakClock=()=>{
     if(!("speechSynthesis" in window)){setNotice("Este navegador não oferece voz sintetizada.");return;}
     const d=new Date();const hh=String(d.getHours()).padStart(2,"0"),mm=String(d.getMinutes()).padStart(2,"0");
-    const utter=new SpeechSynthesisUtterance(`Atenção. Agora são ${hh} horas em ponto.`);
-    utter.lang="pt-BR";utter.rate=0.92;utter.pitch=1;
-    const voice=voices.find(v=>v.name===clockVoice)||voices[0];if(voice)utter.voice=voice;
+    const utter=new SpeechSynthesisUtterance(`Atenção. A Talita informa: agora são ${hh} horas${mm==="00"?" em ponto":` e ${mm} minutos`}.`);
+    utter.lang="pt-BR";utter.rate=0.92;utter.pitch=1.04;
+    const voice=voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang));if(voice)utter.voice=voice;
     const wasPlaying=!!audio.current&&!audio.current.paused;
     if(wasPlaying){audio.current!.pause();pausedForSpeech.current=true;}
     utter.onend=()=>{if(pausedForSpeech.current&&audio.current){pausedForSpeech.current=false;void audio.current.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false));}};
@@ -223,7 +239,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   };
 
   return <section className="auto-program">
-    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>Adicione músicas e vinhetas. O sistema embaralha os arquivos e toca 1 música + 1 vinheta, com Hora Certa a cada hora.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
+    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>A IA organiza a sequência: 1 música + 1 vinheta + 1 fala da Talita. Na virada de cada hora, Talita anuncia o horário.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
     {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
     <div className="auto-home-player">
       <div className="auto-home-player-head"><span className="eyebrow">PLAYER DA PROGRAMAÇÃO</span><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"NO AR":"AGUARDANDO"}</span></div>
@@ -247,13 +263,13 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
         <select value={clockVoice} onChange={e=>setClockVoice(e.target.value)}><option value="">Voz padrão em português</option>{voices.map(v=><option key={v.voiceURI} value={v.name}>{v.name}</option>)}</select>
       </div>
     </div>
-    <div className="auto-defaults"><span><Megaphone size={16}/> 1 comercial por intervalo</span><span><Radio size={16}/> 1 vinheta após cada música</span><span><Clock3 size={16}/> Hora Certa a cada hora</span><span><Mic2 size={16}/> Voz disponível no navegador/Windows</span></div>
-    <div className="auto-actions"><button className="primary" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO</button><button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> INICIAR PROGRAMAÇÃO</button><button className="secondary" onClick={()=>{audio.current?.pause();setPlaying(false);}} disabled={!playing}><Pause size={16}/> PAUSAR</button><button className="secondary" onClick={stop}><Square size={15}/> PARAR</button><button className="icon-button" onClick={()=>void load()} title="Atualizar biblioteca"><RefreshCw size={17}/></button></div>
+    <div className="auto-defaults"><span><Megaphone size={16}/> 1 comercial por intervalo</span><span><Radio size={16}/> 1 vinheta após cada música</span><span><Clock3 size={16}/> Hora Certa a cada hora</span><span><Mic2 size={16}/> Locução Talita · voz em português disponível</span></div>
+    <div className="auto-actions"><button className="primary" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO COM IA</button><button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> INICIAR PROGRAMAÇÃO</button><button className="secondary" onClick={()=>{audio.current?.pause();setPlaying(false);}} disabled={!playing}><Pause size={16}/> PAUSAR</button><button className="secondary" onClick={stop}><Square size={15}/> PARAR</button><button className="icon-button" onClick={()=>void load()} title="Atualizar biblioteca"><RefreshCw size={17}/></button></div>
     <div className="auto-now"><div><span className="eyebrow">NO AR NA AUTOMAÇÃO</span><strong>{current?.title||"Aguardando programação"}</strong><small>{current?labels[current.kind]:"Gere uma programação para começar"}</small></div><div className="auto-now-status"><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"EXECUTANDO":"EM ESPERA"}</span><span>{fmt(elapsed)} DE PROGRAMAÇÃO</span></div></div>
     <div className="auto-queue"><div className="panel-heading"><div><span className="eyebrow">SEQUÊNCIA GERADA</span><h3>Ordem de execução</h3></div><span className="count-badge">{queueRef.current.length} itens</span></div>
       {queueRef.current.length?queueRef.current.slice(index,index+12).concat(queueRef.current.slice(0,Math.max(0,index+12-queueRef.current.length))).map((item,i)=><div className="auto-queue-row" key={`${item.id}-${i}`}><span>{String(i+1).padStart(2,"0")}</span><strong>{item.title}</strong><small>{labels[item.kind]}</small></div>):<div className="auto-empty">A sequência embaralhada de músicas e vinhetas aparecerá aqui após gerar a programação.</div>}
     </div>
     <audio ref={audio} onEnded={onEnded} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} />
-    <p className="auto-footnote"><Volume2 size={15}/> A programação toca enquanto esta página estiver aberta. A Hora Certa usa a síntese de voz disponível no navegador; mantenha o computador ligado e o navegador aberto para a automação.</p>
+    <p className="auto-footnote"><Volume2 size={15}/> A sequência inclui locução entre os blocos e Hora Certa a cada hora, sem sobrepor a música. Nesta versão, a fala usa a voz em português do navegador; a voz Talita em nuvem exige conectar um provedor de voz e sua chave de API.</p>
   </section>;
 }
