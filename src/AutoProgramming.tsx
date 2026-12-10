@@ -185,6 +185,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     finally{setBusy(false);}
   };
   const buildQueue=()=>{
+    if(youtubeEnabled&&youtubePlaylistId&&!youtubeVideos.length)throw new Error("Aguarde o MiniNet terminar de carregar a playlist do YouTube antes de gerar a programação.");
     const localMusic:QueueItem[]=shuffle([...library.music]);
     const netMusic:QueueItem[]=youtubeEnabled?youtubeVideos.map((v,playlistIndex)=>({id:v.id,title:v.title,url:"",duration_seconds:0,kind:"youtube" as const,videoId:v.videoId,playlistIndex})):[];
     const music:QueueItem[]=[];let localIndex=0,netIndex=0;
@@ -254,9 +255,10 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const speakClock=(after?:()=>void)=>{
     if(!("speechSynthesis" in window)){setNotice("Este navegador não oferece voz sintetizada.");return;}
     const d=new Date();const hh=String(d.getHours()).padStart(2,"0"),mm=String(d.getMinutes()).padStart(2,"0");
-    const utter=new SpeechSynthesisUtterance(`Atenção. A Talita informa: agora são ${hh} horas${mm==="00"?" em ponto":` e ${mm} minutos`}.`);
-    utter.lang="pt-BR";utter.rate=0.92;utter.pitch=1.04;
-    const voice=voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang));if(voice)utter.voice=voice;
+    const clockText=speakerStyle==="caipira"?`Ô cumpadi, presta atenção! O relógio tá marcando ${hh} horas${mm==="00"?" em ponto":` e ${mm} minutos`}. Agora simbora pra mais música boa, sô!`:`Atenção. A Talita informa: agora são ${hh} horas${mm==="00"?" em ponto":` e ${mm} minutos`}.`;
+    const utter=new SpeechSynthesisUtterance(clockText);
+    utter.lang="pt-BR";utter.rate=speakerStyle==="caipira"?0.88:0.92;utter.pitch=speakerStyle==="caipira"?0.78:1.04;
+    const voice=speakerStyle==="caipira"?(voices.find(v=>/antonio|daniel|felipe|paulo|male|mascul/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang))):(voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang)));if(voice)utter.voice=voice;
     const wasPlaying=!!audio.current&&!audio.current.paused;
     if(wasPlaying){audio.current!.pause();pausedForSpeech.current=true;}
     utter.onend=()=>{if(pausedForSpeech.current&&audio.current){pausedForSpeech.current=false;void audio.current.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false));}after?.();};
