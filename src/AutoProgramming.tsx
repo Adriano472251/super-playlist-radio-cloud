@@ -1,0 +1,157 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Clock3, Music2, Radio, Megaphone, Mic2, Play, Pause, Square, Upload, Wand2, RefreshCw, Volume2 } from "lucide-react";
+import { supabase } from "./lib/supabase";
+
+type Kind = "music" | "jingle" | "commercial";
+type Media = { id: string; title: string; url: string; duration_seconds: number; storage_path?: string | null; kind: Kind };
+type Props = { stationId: string; playlistId: string | null; demoMode: boolean };
+const labels: Record<Kind,string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais" };
+const icons = { music: Music2, jingle: Radio, commercial: Megaphone };
+const fmt = (v:number) => { const s=Math.max(0,Math.floor(v||0)); return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`; };
+const safeName = (v:string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9._-]+/g,"-").slice(-100);
+const durationOf = (file:File) => new Promise<number>(resolve => { const a=document.createElement("audio"); const u=URL.createObjectURL(file); a.onloadedmetadata=()=>{const d=Number.isFinite(a.duration)?a.duration:0;URL.revokeObjectURL(u);resolve(d)};a.onerror=()=>{URL.revokeObjectURL(u);resolve(0)};a.src=u; });
+
+export default function AutoProgramming({ stationId, playlistId, demoMode }: Props) {
+  const [library,setLibrary]=useState<Record<Kind,Media[]>>({music:[],jingle:[],commercial:[]});
+  const [interval,setIntervalMinutes]=useState(15);
+  const [generated,setGenerated]=useState(false);
+  const [playing,setPlaying]=useState(false);
+  const [index,setIndex]=useState(0);
+  const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [now,setNow]=useState(new Date());
+  const [clockVoice,setClockVoice]=useState("");
+  const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
+  const [elapsed,setElapsed]=useState(0);
+  const audio=useRef<HTMLAudioElement>(null);
+  const queueRef=useRef<Media[]>([]);
+  const indexRef=useRef(0);
+  const startAt=useRef(0);
+  const spokenMinute=useRef("");
+  const lastAd=useRef(0);
+  const pausedForSpeech=useRef(false);
+  const localUrls=useRef<string[]>([]);
+
+  const load=useCallback(async()=>{
+    if(demoMode||!supabase||!playlistId){setLibrary({music:[],jingle:[],commercial:[]});return;}
+    const {data,error}=await supabase.from("playlist_items").select("id,title,duration_seconds,storage_path,position,media_type").eq("playlist_id",playlistId).order("position",{ascending:true});
+    if(error){setNotice(error.message);return;}
+    const rows:Media[]=await Promise.all((data||[]).map(async(row:any)=>{
+      const signed=row.storage_path?await supabase!.storage.from("cloud-audio").createSignedUrl(row.storage_path,3600):{data:null};
+      return {id:row.id,title:row.title,duration_seconds:row.duration_seconds||0,storage_path:row.storage_path,url:signed.data?.signedUrl||"",kind:(row.media_type||"music") as Kind};
+    }));
+    setLibrary({music:rows.filter(x=>x.kind==="music"),jingle:rows.filter(x=>x.kind==="jingle"),commercial:rows.filter(x=>x.kind==="commercial")});
+  },[demoMode,playlistId]);
+
+  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{const update=()=>setNow(new Date());const t=window.setInterval(update,1000);return()=>window.clearInterval(t);},[]);
+  useEffect(()=>{if(!("speechSynthesis" in window))return;const refresh=()=>setVoices(window.speechSynthesis.getVoices().filter(v=>/pt[-_]BR/i.test(v.lang)));refresh();window.speechSynthesis.onvoiceschanged=refresh;return()=>{window.speechSynthesis.onvoiceschanged=null;};},[]);
+  useEffect(()=>()=>{localUrls.current.forEach(URL.revokeObjectURL);window.speechSynthesis?.cancel();},[]);
+
+  const addFiles=async(kind:Kind,event:ChangeEvent<HTMLInputElement>)=>{
+    const files=Array.from(event.target.files||[]);event.target.value="";if(!files.length)return;
+    setBusy(true);setNotice("");
+    try{
+      const added:Media[]=[];
+      for(const file of files){
+        if(!(file.type.startsWith("audio/")||/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)))continue;
+        const seconds=await durationOf(file);
+        if(demoMode){const url=URL.createObjectURL(file);localUrls.current.push(url);added.push({id:crypto.randomUUID(),title:file.name,url,duration_seconds:seconds,kind});continue;}
+        if(!supabase||!stationId||!playlistId)throw new Error("Selecione uma emissora e uma playlist antes de enviar os arquivos.");
+        const path=`${stationId}/${playlistId}/${kind}/${crypto.randomUUID()}-${safeName(file.name)}`;
+        const up=await supabase.storage.from("cloud-audio").upload(path,file,{contentType:file.type||"audio/mpeg",upsert:false});
+        if(up.error)throw up.error;
+        const row=await supabase.from("playlist_items").insert({playlist_id:playlistId,title:file.name,storage_path:path,duration_seconds:Math.round(seconds),position:library[kind].length+added.length,media_type:kind}).select("id").single();
+        if(row.error)throw row.error;
+        const signed=await supabase.storage.from("cloud-audio").createSignedUrl(path,3600);
+        added.push({id:row.data.id,title:file.name,url:signed.data?.signedUrl||"",storage_path:path,duration_seconds:seconds,kind});
+      }
+      setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));
+      setNotice(`${added.length} arquivo(s) adicionados em ${labels[kind].toLowerCase()}.`);
+    }catch(e){setNotice(e instanceof Error?e.message:"Falha ao adicionar arquivos.");}
+    finally{setBusy(false);}
+  };
+
+  const buildQueue=()=>{
+    const {music,jingle,commercial}=library;
+    if(!music.length)throw new Error("Adicione pelo menos uma música.");
+    if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta.");
+    if(!commercial.length)throw new Error("Adicione pelo menos um comercial.");
+    const q:Media[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
+    const cycles=Math.max(music.length*3,12);
+    for(let n=0;n<cycles;n++){
+      const m=music[mi++%music.length];q.push(m);musicSeconds+=m.duration_seconds||180;
+      q.push(jingle[ji++%jingle.length]);
+      if(musicSeconds>=adAt){q.push(commercial[ci++%commercial.length]);q.push(jingle[ji++%jingle.length]);adAt+=interval*60;}
+    }
+    return q;
+  };
+  const playIndex=async(next:number)=>{
+    const q=queueRef.current;if(!q.length||!audio.current)return;
+    const normalized=next%q.length;indexRef.current=normalized;setIndex(normalized);
+    const item=q[normalized];audio.current.src=item.url;audio.current.load();
+    try{await audio.current.play();setPlaying(true);}catch{setPlaying(false);setNotice("O navegador bloqueou o áudio. Clique em INICIAR PROGRAMAÇÃO para liberar a reprodução.");}
+  };
+  const generate=()=>{
+    try{
+      const q=buildQueue();queueRef.current=q;indexRef.current=0;startAt.current=Date.now();lastAd.current=0;spokenMinute.current="";setElapsed(0);setIndex(0);setGenerated(true);setNotice("Programação gerada. Clique em INICIAR para liberar o áudio e a Hora Certa."); 
+    }catch(e){setNotice(e instanceof Error?e.message:"Não foi possível gerar a programação.");}
+  };
+  const start=async()=>{
+    if(!generated){generate();return;}
+    if(!audio.current)return;
+    if(!audio.current.src)await playIndex(indexRef.current);else{try{await audio.current.play();setPlaying(true);}catch{setNotice("Clique novamente para iniciar o áudio.");}}
+  };
+  const stop=()=>{audio.current?.pause();if(audio.current)audio.current.currentTime=0;window.speechSynthesis?.cancel();setPlaying(false);setGenerated(false);queueRef.current=[];setElapsed(0);};
+  const speakClock=()=>{
+    if(!("speechSynthesis" in window)){setNotice("Este navegador não oferece voz sintetizada.");return;}
+    const d=new Date();const hh=String(d.getHours()).padStart(2,"0"),mm=String(d.getMinutes()).padStart(2,"0");
+    const utter=new SpeechSynthesisUtterance(`Atenção. Agora são ${hh} horas e ${mm} minutos.`);
+    utter.lang="pt-BR";utter.rate=0.92;utter.pitch=1;
+    const voice=voices.find(v=>v.name===clockVoice)||voices[0];if(voice)utter.voice=voice;
+    const wasPlaying=!!audio.current&&!audio.current.paused;
+    if(wasPlaying){audio.current!.pause();pausedForSpeech.current=true;}
+    utter.onend=()=>{if(pausedForSpeech.current&&audio.current){pausedForSpeech.current=false;void audio.current.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false));}};
+    window.speechSynthesis.cancel();window.speechSynthesis.speak(utter);
+  };
+  useEffect(()=>{
+    if(!generated)return;
+    const t=window.setInterval(()=>{
+      const d=new Date();setNow(d);setElapsed(Math.floor((Date.now()-startAt.current)/1000));
+      const key=`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}-${d.getMinutes()}`;
+      if(d.getMinutes()%10===0&&d.getSeconds()===0&&spokenMinute.current!==key){spokenMinute.current=key;speakClock();}
+    },500);
+    return()=>window.clearInterval(t);
+  },[generated,clockVoice,voices]);
+  const current=queueRef.current[index]||null;
+  const totals=useMemo(()=>({music:library.music.length,jingle:library.jingle.length,commercial:library.commercial.length}),[library]);
+  const onEnded=()=>{if(!generated)return;void playIndex(indexRef.current+1);};
+  const renderLibrary=(kind:Kind)=>{
+    const Icon=icons[kind];return <div className="auto-library-card" key={kind}>
+      <div className="auto-library-head"><div className="auto-kind-icon"><Icon size={19}/></div><div><strong>{labels[kind]}</strong><small>{library[kind].length} arquivo(s)</small></div></div>
+      <label className="auto-upload"><Upload size={15}/>{busy?"ENVIANDO...":"ADICIONAR ARQUIVOS"}<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy} onChange={e=>void addFiles(kind,e)}/></label>
+      <div className="auto-file-list">{library[kind].length?library[kind].map((f,i)=><div className="auto-file" key={f.id}><span>{String(i+1).padStart(2,"0")}</span><strong title={f.title}>{f.title}</strong><small>{fmt(f.duration_seconds)}</small></div>):<div className="auto-empty">Nenhum arquivo adicionado.</div>}</div>
+    </div>;
+  };
+
+  return <section className="auto-program">
+    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>Organize músicas, vinhetas e comerciais. Gere a sequência e deixe o player executar.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
+    {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
+    <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
+    <div className="auto-settings">
+      <div><span className="eyebrow">INTERVALO COMERCIAL</span><h3>Quando inserir os comerciais?</h3><p>O comercial entra ao final da faixa em andamento, seguido de uma vinheta.</p></div>
+      <div className="auto-controls">
+        <select value={interval} onChange={e=>setIntervalMinutes(Number(e.target.value))}><option value={15}>A cada 15 minutos</option><option value={30}>A cada 30 minutos</option><option value={45}>A cada 45 minutos</option></select>
+        <select value={clockVoice} onChange={e=>setClockVoice(e.target.value)}><option value="">Voz padrão em português</option>{voices.map(v=><option key={v.voiceURI} value={v.name}>{v.name}</option>)}</select>
+      </div>
+    </div>
+    <div className="auto-defaults"><span><Megaphone size={16}/> 1 comercial por intervalo</span><span><Radio size={16}/> 1 vinheta após cada música</span><span><Clock3 size={16}/> Hora Certa a cada 10 minutos</span><span><Mic2 size={16}/> Voz disponível no navegador/Windows</span></div>
+    <div className="auto-actions"><button className="primary" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO</button><button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> INICIAR PROGRAMAÇÃO</button><button className="secondary" onClick={()=>{audio.current?.pause();setPlaying(false);}} disabled={!playing}><Pause size={16}/> PAUSAR</button><button className="secondary" onClick={stop}><Square size={15}/> PARAR</button><button className="icon-button" onClick={()=>void load()} title="Atualizar biblioteca"><RefreshCw size={17}/></button></div>
+    <div className="auto-now"><div><span className="eyebrow">NO AR NA AUTOMAÇÃO</span><strong>{current?.title||"Aguardando programação"}</strong><small>{current?labels[current.kind]:"Gere uma programação para começar"}</small></div><div className="auto-now-status"><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"EXECUTANDO":"EM ESPERA"}</span><span>{fmt(elapsed)} DE PROGRAMAÇÃO</span></div></div>
+    <div className="auto-queue"><div className="panel-heading"><div><span className="eyebrow">SEQUÊNCIA GERADA</span><h3>Ordem de execução</h3></div><span className="count-badge">{queueRef.current.length} itens</span></div>
+      {queueRef.current.length?queueRef.current.slice(index,index+12).concat(queueRef.current.slice(0,Math.max(0,index+12-queueRef.current.length))).map((item,i)=><div className="auto-queue-row" key={`${item.id}-${i}`}><span>{String(i+1).padStart(2,"0")}</span><strong>{item.title}</strong><small>{labels[item.kind]}</small></div>):<div className="auto-empty">A sequência aparecerá aqui após clicar em Gerar Programação.</div>}
+    </div>
+    <audio ref={audio} onEnded={onEnded} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} />
+    <p className="auto-footnote"><Volume2 size={15}/> A programação toca enquanto esta página estiver aberta. A Hora Certa usa a síntese de voz disponível no navegador; mantenha o computador ligado e o navegador aberto para a automação.</p>
+  </section>;
+}
