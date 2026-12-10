@@ -84,7 +84,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(kind==="music")setUploadProgress({done:0,total:valid.length,file:valid[0]?.name||"",phase:"Preparando envio"});
     let uploadStage="Preparando arquivos";
     try{
-      const added:Media[]=[];const newCatalog:SharedMedia[]=[];
+      const added:Media[]=[];const newCatalog:SharedMedia[]=[];const localFallback:Media[]=[];
       for(const [fileIndex,file] of valid.entries()){
         if(kind==="music")setUploadProgress({done:fileIndex,total:valid.length,file:file.name,phase:"Enviando para a biblioteca compartilhada"});
         uploadStage="Lendo duração de "+file.name;
@@ -125,7 +125,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));
       if(newCatalog.length)setSharedCatalog(prev=>[...newCatalog,...prev]);
       setNotice(kind==="music"?added.length+" música(s) enviadas para a biblioteca compartilhada e adicionadas à sua rádio.":added.length+" arquivo(s) adicionados à pasta "+labels[kind]+".");
-    }catch(e){const message=e instanceof Error?e.message:"Falha ao adicionar arquivos.";setNotice(uploadStage+": "+message);}
+    }catch(e){const message=e instanceof Error?e.message:"Falha ao adicionar arquivos.";\n      for(const file of valid){if(!added.some(item=>item.title===file.name)){const url=URL.createObjectURL(file);localUrls.current.push(url);added.push({id:crypto.randomUUID(),title:file.name,url,duration_seconds:0,kind});}}\n      if(added.length){setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));setNotice("A nuvem não recebeu todos os arquivos ("+uploadStage+": "+message+"). Os arquivos selecionados foram mantidos para tocar localmente enquanto esta página permanecer aberta.");}else setNotice(uploadStage+": "+message);}
     finally{setBusy(false);if(kind==="music")setUploadProgress(null);}
   };
 
