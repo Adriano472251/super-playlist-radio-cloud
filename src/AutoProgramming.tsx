@@ -219,7 +219,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     try{await audio.current.play();setPlaying(true);}catch{setPlaying(false);setNotice("O navegador bloqueou o áudio. Clique em INICIAR PROGRAMAÇÃO para liberar a reprodução.");}
   };
   const addYoutubePlaylist=()=>{
-    const match=youtubeUrl.match(/[?&]list=([a-zA-Z0-9_-]+)/)||youtubeUrl.match(/youtu\\.be\\/.*[?&]list=([a-zA-Z0-9_-]+)/);
+    const match=youtubeUrl.match(/[?&]list=([a-zA-Z0-9_-]+)/);
     if(!match){setNotice("Cole o link de uma playlist do YouTube (com o parâmetro list=...).");return;}
     setYoutubeVideos([]);setYoutubePlaylistId(match[1]);setNotice("Carregando a lista oficial do YouTube...");
   };
