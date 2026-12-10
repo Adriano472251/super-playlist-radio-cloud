@@ -35,6 +35,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const indexRef=useRef(0);
   const startAt=useRef(0);
   const spokenMinute=useRef("");
+  const hourlyPending=useRef(false);
   const lastAd=useRef(0);
   const pausedForSpeech=useRef(false);
   const localUrls=useRef<string[]>([]);
@@ -168,6 +169,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const playIndex=async(next:number)=>{
     const q=queueRef.current;if(!q.length)return;
     const normalized=next%q.length;indexRef.current=normalized;setIndex(normalized);
+    if(hourlyPending.current){hourlyPending.current=false;speakClock(()=>void playIndex(normalized));return;}
     const item=q[normalized];
     if(item.kind==="talita"){
       if(!("speechSynthesis" in window)){setNotice("A fala da Talita precisa de um mecanismo de voz em português neste navegador.");void playIndex(normalized+1);return;}
@@ -196,7 +198,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   };
   const stop=()=>{audio.current?.pause();if(audio.current)audio.current.currentTime=0;window.speechSynthesis?.cancel();setPlaying(false);setGenerated(false);queueRef.current=[];setElapsed(0);setIndex(0);};
   const advance=()=>{if(!generated||!queueRef.current.length){setNotice("Gere a programação antes de avançar.");return;}void playIndex(indexRef.current+1);};
-  const speakClock=()=>{
+  const speakClock=(after?:()=>void)=>{
     if(!("speechSynthesis" in window)){setNotice("Este navegador não oferece voz sintetizada.");return;}
     const d=new Date();const hh=String(d.getHours()).padStart(2,"0"),mm=String(d.getMinutes()).padStart(2,"0");
     const utter=new SpeechSynthesisUtterance(`Atenção. A Talita informa: agora são ${hh} horas${mm==="00"?" em ponto":` e ${mm} minutos`}.`);
@@ -204,7 +206,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     const voice=voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang));if(voice)utter.voice=voice;
     const wasPlaying=!!audio.current&&!audio.current.paused;
     if(wasPlaying){audio.current!.pause();pausedForSpeech.current=true;}
-    utter.onend=()=>{if(pausedForSpeech.current&&audio.current){pausedForSpeech.current=false;void audio.current.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false));}};
+    utter.onend=()=>{if(pausedForSpeech.current&&audio.current){pausedForSpeech.current=false;void audio.current.play().then(()=>setPlaying(true)).catch(()=>setPlaying(false));}after?.();};
     window.speechSynthesis.cancel();window.speechSynthesis.speak(utter);
   };
   useEffect(()=>{
@@ -212,7 +214,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     const t=window.setInterval(()=>{
       const d=new Date();setNow(d);setElapsed(Math.floor((Date.now()-startAt.current)/1000));
       const key=`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}-${d.getMinutes()}`;
-      if(d.getMinutes()===0&&spokenMinute.current!==key){spokenMinute.current=key;speakClock();}
+      if(d.getMinutes()===0&&spokenMinute.current!==key){spokenMinute.current=key;hourlyPending.current=true;}
     },500);
     return()=>window.clearInterval(t);
   },[generated,clockVoice,voices]);
@@ -252,7 +254,6 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       </div>
       <label className="auto-upload"><Upload size={15}/> ADICIONAR MÚSICAS<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.wma" multiple disabled={busy||library.music.length>=1000} onChange={e=>void addFiles("music",e)}/></label>
       <label className="auto-upload"><Upload size={15}/> ADICIONAR VINHETAS<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library.jingle.length>=30} onChange={e=>void addFiles("jingle",e)}/></label>
-      </div>
     </div>
     {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}
     <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
