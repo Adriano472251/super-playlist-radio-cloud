@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Clock3, Music2, Radio, Megaphone, Mic2, Play, Pause, Square, Upload, Wand2, RefreshCw, Volume2 } from "lucide-react";
 import { supabase } from "./lib/supabase";
 
@@ -124,7 +124,6 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     return()=>window.clearInterval(t);
   },[generated,clockVoice,voices]);
   const current=queueRef.current[index]||null;
-  const totals=useMemo(()=>({music:library.music.length,jingle:library.jingle.length,commercial:library.commercial.length}),[library]);
   const onEnded=()=>{if(!generated)return;void playIndex(indexRef.current+1);};
   const renderLibrary=(kind:Kind)=>{
     const Icon=icons[kind];return <div className="auto-library-card" key={kind}>
