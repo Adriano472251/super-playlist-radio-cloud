@@ -22,6 +22,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const [selectedGenre,setSelectedGenre]=useState("Gospel");
   const [interval,setIntervalMinutes]=useState(15);
   const [generated,setGenerated]=useState(false);
+  const generatedRef=useRef(false);
+  const [youtubePlayerReady,setYoutubePlayerReady]=useState(false);
   const [playing,setPlaying]=useState(false);
   const [index,setIndex]=useState(0);
   const [notice,setNotice]=useState("");
@@ -54,14 +56,14 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   },[]);
   useEffect(()=>{
     if(!youtubeReady||!youtubeHost.current||youtubePlayer.current)return;
-    youtubePlayer.current=new window.YT.Player(youtubeHost.current,{height:"180",width:"320",videoId:"",playerVars:{controls:1,rel:0,playsinline:1},events:{onStateChange:(event:any)=>{if(event.data===window.YT.PlayerState.ENDED&&generated)void playIndex(indexRef.current+1);if(event.data===window.YT.PlayerState.PLAYING)setPlaying(true);if(event.data===window.YT.PlayerState.PAUSED)setPlaying(false);},onReady:()=>{if(youtubePlaylistId)youtubePlayer.current?.cuePlaylist({listType:"playlist",list:youtubePlaylistId});}}});
+    youtubePlayer.current=new window.YT.Player(youtubeHost.current,{height:"180",width:"320",videoId:"",playerVars:{controls:1,rel:0,playsinline:1},events:{onStateChange:(event:any)=>{if(event.data===window.YT.PlayerState.ENDED&&generatedRef.current)void playIndex(indexRef.current+1);if(event.data===window.YT.PlayerState.PLAYING)setPlaying(true);if(event.data===window.YT.PlayerState.PAUSED)setPlaying(false);},onReady:()=>setYoutubePlayerReady(true)}});
   },[youtubeReady]);
   useEffect(()=>{
-    if(!youtubePlaylistId||!youtubePlayer.current)return;
+    if(!youtubePlaylistId||!youtubePlayer.current||!youtubePlayerReady)return;
     youtubePlayer.current.cuePlaylist({listType:"playlist",list:youtubePlaylistId});
     const check=window.setInterval(()=>{const ids=youtubePlayer.current?.getPlaylist?.()||[];if(ids.length){setYoutubeVideos(ids.map((videoId:string,i:number)=>({id:`yt-${videoId}`,title:`YouTube · Faixa ${i+1}`,videoId})));window.clearInterval(check);setNotice(ids.length+" vídeos da playlist do YouTube carregados. Agora gere a programação.");}},500);
     return()=>window.clearInterval(check);
-  },[youtubePlaylistId,youtubeReady]);
+  },[youtubePlaylistId,youtubeReady,youtubePlayerReady]);
 
   const load=useCallback(async()=>{
     if(demoMode||!supabase){setSharedCatalog([]);setLibrary({music:[],jingle:[],commercial:[]});return;}
@@ -223,15 +225,16 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   };
   const generate=()=>{
     try{
-      const q=buildQueue();queueRef.current=q;indexRef.current=0;startAt.current=Date.now();lastAd.current=0;spokenMinute.current="";setElapsed(0);setIndex(0);setGenerated(true);setNotice("Programação gerada. Clique em INICIAR para liberar o áudio e a Hora Certa."); 
+      const q=buildQueue();queueRef.current=q;indexRef.current=0;startAt.current=Date.now();lastAd.current=0;spokenMinute.current="";setElapsed(0);setIndex(0);generatedRef.current=true;setGenerated(true);setNotice("Programação gerada. Clique em INICIAR para liberar o áudio e a Hora Certa."); 
     }catch(e){setNotice(e instanceof Error?e.message:"Não foi possível gerar a programação.");}
   };
   const start=async()=>{
     if(!generated){generate();return;}
-    if(!audio.current)return;
-    if(!audio.current.src)await playIndex(indexRef.current);else{try{await audio.current.play();setPlaying(true);}catch{setNotice("Clique novamente para iniciar o áudio.");}}
+    const currentItem=queueRef.current[indexRef.current];
+    if(currentItem?.kind==="youtube"||currentItem?.kind==="talita"||!audio.current?.src){await playIndex(indexRef.current);return;}
+    if(audio.current.paused){try{await audio.current.play();setPlaying(true);}catch{setNotice("Clique novamente para iniciar o áudio.");}}
   };
-  const stop=()=>{audio.current?.pause();if(audio.current)audio.current.currentTime=0;window.speechSynthesis?.cancel();setPlaying(false);setGenerated(false);queueRef.current=[];setElapsed(0);setIndex(0);};
+  const stop=()=>{audio.current?.pause();if(audio.current)audio.current.currentTime=0;youtubePlayer.current?.stopVideo?.();window.speechSynthesis?.cancel();generatedRef.current=false;setPlaying(false);setGenerated(false);queueRef.current=[];setElapsed(0);setIndex(0);};
   const advance=()=>{if(!generated||!queueRef.current.length){setNotice("Gere a programação antes de avançar.");return;}void playIndex(indexRef.current+1);};
   const speakClock=(after?:()=>void)=>{
     if(!("speechSynthesis" in window)){setNotice("Este navegador não oferece voz sintetizada.");return;}
@@ -276,7 +279,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   };
 
   return <section className="auto-program">
-    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>A IA organiza a sequência: 1 música + 1 vinheta + 1 fala da Talita. Na virada de cada hora, Talita anuncia o horário.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
+    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>A IA organiza a sequência: 1 música + 1 vinheta + 1 fala da Talita. Na virada de cada hora, Talita anuncia o horário.</p><button className="primary auto-generate-top" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO COM IA</button></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
     {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
     <div className="auto-home-player">
       <div className="auto-home-player-head"><span className="eyebrow">PLAYER DA PROGRAMAÇÃO</span><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"NO AR":"AGUARDANDO"}</span></div>
@@ -301,7 +304,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       </div>
     </div>
     <div className="auto-defaults"><span><Megaphone size={16}/> 1 comercial por intervalo</span><span><Radio size={16}/> 1 vinheta após cada música</span><span><Clock3 size={16}/> Hora Certa a cada hora</span><span><Mic2 size={16}/> Locução Talita · voz em português disponível</span></div>
-    <div className="auto-actions"><button className="primary" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO COM IA</button><button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> INICIAR PROGRAMAÇÃO</button><button className="secondary" onClick={()=>{audio.current?.pause();setPlaying(false);}} disabled={!playing}><Pause size={16}/> PAUSAR</button><button className="secondary" onClick={stop}><Square size={15}/> PARAR</button><button className="icon-button" onClick={()=>void load()} title="Atualizar biblioteca"><RefreshCw size={17}/></button></div>
+    <div className="auto-actions"><button className="primary" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO COM IA</button><button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> INICIAR PROGRAMAÇÃO</button><button className="secondary" onClick={()=>{audio.current?.pause();youtubePlayer.current?.pauseVideo?.();window.speechSynthesis?.pause();setPlaying(false);}} disabled={!playing}><Pause size={16}/> PAUSAR</button><button className="secondary" onClick={stop}><Square size={15}/> PARAR</button><button className="icon-button" onClick={()=>void load()} title="Atualizar biblioteca"><RefreshCw size={17}/></button></div>
     <div className="auto-now"><div><span className="eyebrow">NO AR NA AUTOMAÇÃO</span><strong>{current?.title||"Aguardando programação"}</strong><small>{current?labels[current.kind]:"Gere uma programação para começar"}</small></div><div className="auto-now-status"><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"EXECUTANDO":"EM ESPERA"}</span><span>{fmt(elapsed)} DE PROGRAMAÇÃO</span></div></div>
     <div className="auto-queue"><div className="panel-heading"><div><span className="eyebrow">SEQUÊNCIA GERADA</span><h3>Ordem de execução</h3></div><span className="count-badge">{queueRef.current.length} itens</span></div>
       {queueRef.current.length?queueRef.current.slice(index,index+12).concat(queueRef.current.slice(0,Math.max(0,index+12-queueRef.current.length))).map((item,i)=><div className="auto-queue-row" key={`${item.id}-${i}`}><span>{String(i+1).padStart(2,"0")}</span><strong>{item.title}</strong><small>{labels[item.kind]}</small></div>):<div className="auto-empty">A sequência embaralhada de músicas e vinhetas aparecerá aqui após gerar a programação.</div>}
