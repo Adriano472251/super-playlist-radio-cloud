@@ -87,8 +87,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     setBusy(true);setNotice("");
     if(kind==="music")setUploadProgress({done:0,total:valid.length,file:valid[0]?.name||"",phase:"Preparando envio"});
     let uploadStage="Preparando arquivos";
+    const added:Media[]=[];const newCatalog:SharedMedia[]=[];
     try{
-      const added:Media[]=[];const newCatalog:SharedMedia[]=[];const localFallback:Media[]=[];
       for(const [fileIndex,file] of valid.entries()){
         if(kind==="music")setUploadProgress({done:fileIndex,total:valid.length,file:file.name,phase:"Enviando para a biblioteca compartilhada"});
         uploadStage="Lendo duração de "+file.name;
