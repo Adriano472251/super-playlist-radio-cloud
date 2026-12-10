@@ -277,7 +277,9 @@ export default function App() {
         {demoMode && <div className="demo-banner"><CloudOff size={17} /><span><strong>Modo de demonstração.</strong> O player funciona neste navegador. Configure as variáveis Supabase para ativar login, emissoras e sincronização na nuvem.</span></div>}
         {notice && <div className="notice-bar" role="status">{notice}<button onClick={() => setNotice("")}>×</button></div>}
 
-        {activeTab === "automation" && <AutoProgramming stationId={station?.id || ""} playlistId={playlist?.id || null} demoMode={demoMode} onCreatePlaylist={createPlaylist} />}
+        <div className="persistent-automation" style={{ display: activeTab === "automation" ? "block" : "none" }}>
+          <AutoProgramming stationId={station?.id || ""} playlistId={playlist?.id || null} demoMode={demoMode} onCreatePlaylist={createPlaylist} />
+        </div>
 
         {activeTab === "stations" && <section className="content-grid">
           <div className="panel form-panel"><div className="panel-heading"><div><span className="eyebrow">GESTÃO DE EMISSORAS</span><h2>Adicionar emissora</h2></div><Radio /></div>
