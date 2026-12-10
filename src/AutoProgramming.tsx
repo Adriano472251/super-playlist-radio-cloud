@@ -77,7 +77,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(!valid.length){setNotice("A seleção não contém áudio compatível. Formatos aceitos: MP3, WAV, OGG, M4A, AAC, FLAC, OPUS e WMA.");return;}
     const limits:Record<Kind,number>={music:1000,jingle:30,commercial:100};
     const remaining=limits[kind]-library[kind].length;
-    if(valid.length>remaining){setNotice("Limite da pasta "+labels[kind]+": "+limits[kind]+" arquivos. Restam "+Math.max(0,remaining)+" vaga(s).");return;}\n    const tooLarge=valid.find(file=>file.size>100*1024*1024);if(tooLarge){setNotice("O arquivo "+tooLarge.name+" ultrapassa o limite de 100 MB. Divida ou comprima esse áudio e tente novamente.");return;}
+    if(valid.length>remaining){setNotice("Limite da pasta "+labels[kind]+": "+limits[kind]+" arquivos. Restam "+Math.max(0,remaining)+" vaga(s).");return;}
+    const tooLarge=valid.find(file=>file.size>100*1024*1024);if(tooLarge){setNotice("O arquivo "+tooLarge.name+" ultrapassa o limite de 100 MB. Divida ou comprima esse áudio e tente novamente.");return;}
     if(!demoMode&&(!supabase||!stationId)){setNotice("Selecione uma emissora antes de enviar os arquivos.");return;}
     if(!demoMode&&kind!=="music"&&!playlistId){setNotice("Crie ou selecione uma playlist para guardar vinhetas e comerciais.");return;}
     setBusy(true);setNotice("");
@@ -125,7 +126,9 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));
       if(newCatalog.length)setSharedCatalog(prev=>[...newCatalog,...prev]);
       setNotice(kind==="music"?added.length+" música(s) enviadas para a biblioteca compartilhada e adicionadas à sua rádio.":added.length+" arquivo(s) adicionados à pasta "+labels[kind]+".");
-    }catch(e){const message=e instanceof Error?e.message:"Falha ao adicionar arquivos.";\n      for(const file of valid){if(!added.some(item=>item.title===file.name)){const url=URL.createObjectURL(file);localUrls.current.push(url);added.push({id:crypto.randomUUID(),title:file.name,url,duration_seconds:0,kind});}}\n      if(added.length){setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));setNotice("A nuvem não recebeu todos os arquivos ("+uploadStage+": "+message+"). Os arquivos selecionados foram mantidos para tocar localmente enquanto esta página permanecer aberta.");}else setNotice(uploadStage+": "+message);}
+    }catch(e){const message=e instanceof Error?e.message:"Falha ao adicionar arquivos.";
+      for(const file of valid){if(!added.some(item=>item.title===file.name)){const url=URL.createObjectURL(file);localUrls.current.push(url);added.push({id:crypto.randomUUID(),title:file.name,url,duration_seconds:0,kind});}}
+      if(added.length){setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));setNotice("A nuvem não recebeu todos os arquivos ("+uploadStage+": "+message+"). Os arquivos selecionados foram mantidos para tocar localmente enquanto esta página permanecer aberta.");}else setNotice(uploadStage+": "+message);}
     finally{setBusy(false);if(kind==="music")setUploadProgress(null);}
   };
 
