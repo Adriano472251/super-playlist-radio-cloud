@@ -234,6 +234,9 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
         <button className="secondary" onClick={stop}><Square size={15}/> STOP</button>
         <button className="secondary" onClick={advance} disabled={!generated||!queueRef.current.length}><SkipForward size={17}/> AVANÇAR</button>
       </div>
+      <label className="auto-upload"><Upload size={15}/> ADICIONAR MÚSICAS<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.wma" multiple disabled={busy||library.music.length>=1000} onChange={e=>void addFiles("music",e)}/></label>
+      <label className="auto-upload"><Upload size={15}/> ADICIONAR VINHETAS<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library.jingle.length>=30} onChange={e=>void addFiles("jingle",e)}/></label>
+      </div>
     </div>
     {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}
     <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
