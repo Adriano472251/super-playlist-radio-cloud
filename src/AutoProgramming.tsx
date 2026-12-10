@@ -196,7 +196,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     while(netIndex<netMusic.length)music.push(netMusic[netIndex++]);
     const jingle=shuffle(library.jingle),commercial=shuffle(library.commercial);
     if(!music.length)throw new Error("Adicione músicas à biblioteca ou carregue e ative o MiniNet do YouTube.");
-    if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta para gerar a sequência 1 música + 1 vinheta + 1 fala da Talita.");
+    if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta para gerar a sequência de música + vinheta + locução.");
     const q:QueueItem[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
     const cycles=music.length;
     for(let n=0;n<cycles;n++){
@@ -220,14 +220,14 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     }
     youtubePlayer.current?.stopVideo?.();
     if(item.kind==="talita"){
-      if(!("speechSynthesis" in window)){setNotice("A fala da Talita precisa de um mecanismo de voz em português neste navegador.");void playIndex(normalized+1);return;}
+      if(!("speechSynthesis" in window)){setNotice("A locução precisa de um mecanismo de voz em português neste navegador.");void playIndex(normalized+1);return;}
       const utter=new SpeechSynthesisUtterance(item.speechText);
       utter.lang="pt-BR";utter.rate=speakerStyle==="caipira"?0.88:0.94;utter.pitch=speakerStyle==="caipira"?0.78:1.04;
       const talitaVoice=speakerStyle==="caipira"?(voices.find(v=>/antonio|daniel|felipe|paulo|male|mascul/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang))):(voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang)));
       if(talitaVoice)utter.voice=talitaVoice;
       utter.onstart=()=>setPlaying(true);
       utter.onend=()=>{setPlaying(false);void playIndex(indexRef.current+1);};
-      utter.onerror=()=>{setPlaying(false);setNotice("Não foi possível reproduzir a fala da Talita neste navegador.");void playIndex(indexRef.current+1);};
+      utter.onerror=()=>{setPlaying(false);setNotice("Não foi possível reproduzir a locução neste navegador.");void playIndex(indexRef.current+1);};
       window.speechSynthesis.cancel();window.speechSynthesis.speak(utter);return;
     }
     if(!audio.current)return;
@@ -272,7 +272,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       if(d.getMinutes()===0&&spokenMinute.current!==key){spokenMinute.current=key;hourlyPending.current=true;}
     },500);
     return()=>window.clearInterval(t);
-  },[generated,clockVoice,voices]);
+  },[generated,clockVoice,voices,speakerStyle]);
   const current=queueRef.current[index]||null;
   const currentTitle=current?.kind==="youtube"?(activeYoutubeTitle||current.title):(current?.title||"");
   const onEnded=()=>{if(!generated)return;void playIndex(indexRef.current+1);};
@@ -297,7 +297,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   };
 
   return <section className="auto-program">
-    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>A IA organiza a sequência: 1 música + 1 vinheta + 1 fala da Talita. Na virada de cada hora, Talita anuncia o horário.</p><button className="primary auto-generate-top" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO COM IA</button></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
+    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>A IA organiza a sequência: músicas locais e do MiniNet, vinhetas e locução. Escolha a personalidade Talita ou Caipira Louco.</p><button className="primary auto-generate-top" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO COM IA</button></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
     {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
     <div className="auto-home-player">
       <div className="auto-home-player-head"><span className="eyebrow">PLAYER DA PROGRAMAÇÃO</span><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"NO AR":"AGUARDANDO"}</span></div>
@@ -311,7 +311,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       <label className="auto-upload"><Upload size={15}/> ADICIONAR VINHETAS<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library.jingle.length>=30} onChange={e=>void addFiles("jingle",e)}/></label>
     </div>
     {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}
-     <div className="auto-youtube-box"><div><span className="eyebrow">MINI NET · LISTA INDEPENDENTE DO YOUTUBE</span><strong>Playlist do YouTube separada da biblioteca local</strong><small>Cole o link de uma playlist pública. O MiniNet lê as faixas em ordem e disponibiliza cada uma para entrar na grade da programação.</small></div><div className="auto-youtube-input"><input value={youtubeUrl} onChange={e=>setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/playlist?list=..." /><button className="secondary" onClick={addYoutubePlaylist} disabled={!youtubeUrl.trim()}>CARREGAR PLAYLIST NO MINI NET</button></div><div className="auto-mini-net-controls"><label className="auto-mini-net-toggle"><input type="checkbox" checked={youtubeEnabled} onChange={e=>setYoutubeEnabled(e.target.checked)} /> INCLUIR MINI NET NA PROGRAMAÇÃO</label><label className="auto-mini-net-ratio">MISTURAR DEPOIS DE<select value={youtubeMixEvery} onChange={e=>setYoutubeMixEvery(Number(e.target.value))}><option value={1}>1 música local</option><option value={2}>2 músicas locais</option><option value={3}>3 músicas locais</option><option value={4}>4 músicas locais</option></select></label><span className="auto-mini-net-count">{youtubeVideos.length} faixa(s) na lista · {youtubeEnabled?"MiniNet ativado":"MiniNet desativado"}</span></div><details className="auto-mini-net-list"><summary>VER LISTA DO MINI NET ({youtubeVideos.length} FAIXAS)</summary><div className="auto-mini-net-tracklist">{youtubeVideos.map((track,i)=><div className="auto-mini-net-track" key={track.id}><span>{String(i+1).padStart(3,"0")}</span><strong>{track.title}</strong><small>YouTube</small></div>)}</div></details><div className="youtube-player-frame"><div ref={youtubeHost}/></div></div>
+     <div className="auto-youtube-box"><div><span className="eyebrow">MINI NET · LISTA INDEPENDENTE DO YOUTUBE</span><strong>Playlist do YouTube separada da biblioteca local</strong><small>Cole o link de uma playlist pública. O MiniNet lê as faixas em ordem e disponibiliza cada uma para entrar na grade da programação.</small></div><div className="auto-youtube-input"><input value={youtubeUrl} onChange={e=>setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/playlist?list=..." /><button className="secondary" onClick={addYoutubePlaylist} disabled={!youtubeUrl.trim()}>CARREGAR PLAYLIST NO MINI NET</button></div><div className="auto-mini-net-controls"><label className="auto-mini-net-toggle"><input type="checkbox" checked={youtubeEnabled} onChange={e=>setYoutubeEnabled(e.target.checked)} /> INCLUIR MINI NET NA PROGRAMAÇÃO</label><label className="auto-mini-net-ratio">MISTURAR DEPOIS DE<select value={youtubeMixEvery} onChange={e=>setYoutubeMixEvery(Number(e.target.value))}><option value={1}>1 música local</option><option value={2}>2 músicas locais</option><option value={3}>3 músicas locais</option><option value={4}>4 músicas locais</option></select></label><span className="auto-mini-net-count">{youtubeVideos.length} faixa(s) na lista · {youtubeEnabled?"MiniNet ativado":"MiniNet desativado"}</span></div><details className="auto-mini-net-list"><summary>VER LISTA DO MINI NET ({youtubeVideos.length} FAIXAS)</summary><div className="auto-mini-net-tracklist">{youtubeVideos.map((track,i)=><div className="auto-mini-net-track" key={track.id}><span>{String(i+1).padStart(3,"0")}</span><strong>{track.title}</strong><small>YouTube</small></div>)}</div><p className="auto-mini-net-note">A lista mantém a ordem original da playlist. O título real de cada vídeo aparece no player quando a faixa começa a tocar.</p></details><div className="youtube-player-frame"><div ref={youtubeHost}/></div></div>
     <details className="auto-library-details"><summary>ABRIR BIBLIOTECA DE MÚSICAS, VINHETAS E COMERCIAIS</summary><div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div></details>
     <div className="auto-settings">
       <div><span className="eyebrow">INTERVALO COMERCIAL</span><h3>Quando inserir os comerciais?</h3><p>O comercial entra ao final da faixa em andamento, seguido de uma vinheta.</p></div>
