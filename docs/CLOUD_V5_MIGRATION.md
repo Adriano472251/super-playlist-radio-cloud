@@ -97,3 +97,17 @@ Antes de criar tabelas novas, comparar com as tabelas existentes no projeto Supa
 ## Estado inicial
 
 Esta branch inicia a transformação e registra os requisitos. Ainda não representa uma migração funcional nem autoriza anunciar o produto como pronto.
+
+
+## Autenticação do Cloud
+
+A tela de entrada oferece e-mail/senha e OAuth com Google (`signInWithOAuth({ provider: "google" })`).
+
+Configuração obrigatória no projeto Supabase associado:
+
+1. Em **Authentication → Providers → Email**, desativar **Confirm email** para que novos cadastros com e-mail e senha possam entrar sem clicar em link de confirmação.
+2. Em **Authentication → Providers → Google**, habilitar o provedor e inserir o OAuth Client ID e Client Secret criados no Google Cloud Console.
+3. Em **Authentication → URL Configuration**, incluir a URL pública do Cloud na lista de Redirect URLs. Para OAuth, o URI de callback do Supabase exibido na tela do provedor também deve estar autorizado no Google Cloud Console.
+4. Testar cadastro por e-mail/senha, login, login Google e retorno à URL do Cloud.
+
+A alteração do código da interface não substitui essas configurações do painel. Não inserir Client Secret no frontend nem no repositório.
