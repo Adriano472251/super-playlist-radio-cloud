@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Clock3, Music2, Radio, Megaphone, Mic2, Play, Pause, Square, Upload, Wand2, RefreshCw, Volume2 } from "lucide-react";
+import { Clock3, Music2, Radio, Megaphone, Mic2, Play, Pause, Square, Upload, Wand2, RefreshCw, Volume2, SkipForward } from "lucide-react";
 import { supabase } from "./lib/supabase";
 
 type Kind = "music" | "jingle" | "commercial";
