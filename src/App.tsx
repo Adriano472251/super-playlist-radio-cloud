@@ -59,7 +59,7 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(82);
-  const [activeTab, setActiveTab] = useState<"studio" | "stations" | "devices" | "automation">("studio");
+  const [activeTab, setActiveTab] = useState<"studio" | "stations" | "devices" | "automation">("automation");
   const [devices, setDevices] = useState<Array<{ id: string; label: string; last_seen_at: string | null; revoked_at: string | null }>>([]);
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
