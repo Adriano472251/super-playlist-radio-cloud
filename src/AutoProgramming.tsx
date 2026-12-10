@@ -35,6 +35,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const [elapsed,setElapsed]=useState(0);
   const [youtubeUrl,setYoutubeUrl]=useState("");
   const [youtubePlaylistId,setYoutubePlaylistId]=useState("");
+  const [youtubeEnabled,setYoutubeEnabled]=useState(true);
+  const [youtubeMixEvery,setYoutubeMixEvery]=useState(2);
   const [youtubeVideos,setYoutubeVideos]=useState<Array<{id:string;title:string;videoId:string}>>([]);
   const [youtubeReady,setYoutubeReady]=useState(false);
   const youtubeHost=useRef<HTMLDivElement>(null);
@@ -178,9 +180,16 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     finally{setBusy(false);}
   };
   const buildQueue=()=>{
-    const music:QueueItem[]=shuffle([...library.music,...youtubeVideos.map(v=>({id:v.id,title:v.title,url:"",duration_seconds:0,kind:"youtube" as const,videoId:v.videoId}))]);
+    const localMusic:QueueItem[]=shuffle([...library.music]);
+    const netMusic:QueueItem[]=youtubeEnabled?shuffle(youtubeVideos.map(v=>({id:v.id,title:v.title,url:"",duration_seconds:0,kind:"youtube" as const,videoId:v.videoId}))):[];
+    const music:QueueItem[]=[];let localIndex=0,netIndex=0;
+    while(localIndex<localMusic.length||netIndex<netMusic.length){
+      for(let n=0;n<youtubeMixEvery&&localIndex<localMusic.length;n++)music.push(localMusic[localIndex++]);
+      if(netIndex<netMusic.length)music.push(netMusic[netIndex++]);
+      if(localIndex>=localMusic.length&&netIndex<netMusic.length)music.push(netMusic[netIndex++]);
+    }
     const jingle=shuffle(library.jingle),commercial=shuffle(library.commercial);
-    if(!music.length)throw new Error("Adicione músicas ou carregue uma playlist do YouTube.");
+    if(!music.length)throw new Error("Adicione músicas à biblioteca ou carregue e ative o MiniNet do YouTube.");
     if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta para gerar a sequência 1 música + 1 vinheta + 1 fala da Talita.");
     const q:QueueItem[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
     const cycles=Math.max(music.length*3,12);
@@ -285,7 +294,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
       <div className="auto-home-player-head"><span className="eyebrow">PLAYER DA PROGRAMAÇÃO</span><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"NO AR":"AGUARDANDO"}</span></div>
       <div className="auto-marquee" aria-label={current?.title||"A programação aparecerá aqui"}><span>{current?("♫ "+current.title+"  •  "+labels[current.kind]+"  •  PLAYLIST DIGITAL CLOUD     "):"♫ GERE A PROGRAMAÇÃO PARA EXIBIR A PRÓXIMA MÚSICA OU VINHETA     "}</span></div>
       <div className="auto-home-track"><strong>{current?.title||"Nenhuma faixa no ar"}</strong><small>{current?labels[current.kind]:"Aguardando a geração da sequência"}</small></div>
-      <div className="auto-home-transport">
+    <div className="auto-youtube-box"><div><span className="eyebrow">MINI NET · FONTE MUSICAL INDEPENDENTE</span><strong>YouTube separado da biblioteca principal</strong><small>Adicione uma playlist pública aqui. O MiniNet mantém essas faixas separadas e entrega músicas para a programação automática quando estiver ativado.</small></div><div className="auto-youtube-input"><input value={youtubeUrl} onChange={e=>setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/playlist?list=..." /><button className="secondary" onClick={addYoutubePlaylist} disabled={!youtubeUrl.trim()}>CARREGAR NO MINI NET</button></div><div className="auto-mini-net-controls"><label className="auto-mini-net-toggle"><input type="checkbox" checked={youtubeEnabled} onChange={e=>setYoutubeEnabled(e.target.checked)} /> INCLUIR MINI NET NA PROGRAMAÇÃO</label><label className="auto-mini-net-ratio">MISTURA COM MÚSICAS LOCAIS<select value={youtubeMixEvery} onChange={e=>setYoutubeMixEvery(Number(e.target.value))}><option value={1}>1 local + 1 YouTube</option><option value={2}>2 locais + 1 YouTube</option><option value={3}>3 locais + 1 YouTube</option><option value={4}>4 locais + 1 YouTube</option></select></label><span className="auto-mini-net-count">{youtubeVideos.length} faixa(s) carregada(s) · {youtubeEnabled?"MiniNet ativado":"MiniNet desativado"}</span></div><div className="youtube-player-frame"><div ref={youtubeHost}/></div></div>
         <button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> PLAY</button>
         <button className="secondary" onClick={stop}><Square size={15}/> STOP</button>
         <button className="secondary" onClick={advance} disabled={!generated||!queueRef.current.length}><SkipForward size={17}/> AVANÇAR</button>
