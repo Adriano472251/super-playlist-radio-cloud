@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { cloudConfigured, supabase } from "./lib/supabase";
 import AdminPanel from "./AdminPanel";
+import AutoProgramming from "./AutoProgramming";
 
 type Station = { id: string; name: string; slug: string; created_at: string };
 type Playlist = { id: string; name: string; created_at: string };
@@ -58,7 +59,7 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(82);
-  const [activeTab, setActiveTab] = useState<"studio" | "stations" | "devices">("studio");
+  const [activeTab, setActiveTab] = useState<"studio" | "stations" | "devices" | "automation">("studio");
   const [devices, setDevices] = useState<Array<{ id: string; label: string; last_seen_at: string | null; revoked_at: string | null }>>([]);
   const audioRef = useRef<HTMLAudioElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -105,7 +106,7 @@ export default function App() {
 
   const loadTracks = useCallback(async (playlistId: string) => {
     if (!supabase) return;
-    const { data, error } = await supabase.from("playlist_items").select("id,title,duration_seconds,storage_path,position").eq("playlist_id", playlistId).order("position", { ascending: true });
+    const { data, error } = await supabase.from("playlist_items").select("id,title,duration_seconds,storage_path,position,media_type").eq("playlist_id", playlistId).eq("media_type", "music").order("position", { ascending: true });
     if (error) { setNotice(error.message); return; }
     const rows: Track[] = await Promise.all((data || []).map(async (item: any) => {
       const signed = item.storage_path ? await supabase!.storage.from("cloud-audio").createSignedUrl(item.storage_path, 3600) : { data: null };
@@ -260,7 +261,7 @@ export default function App() {
         <div className="side-caption">ESPAÇO DA RÁDIO</div>
         {station ? <div className="station-picker"><Radio size={17} /><select value={station.id} onChange={(e) => setStation(stations.find((item) => item.id === e.target.value) || null)}>{stations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div> : <div className="empty-station">Nenhuma emissora cadastrada</div>}
         <nav className="side-nav">
-          <button className={activeTab === "studio" ? "active" : ""} onClick={() => setActiveTab("studio")}><Activity size={18} /> Painel do estúdio</button>
+          <button className={activeTab === "studio" ? "active" : ""} onClick={() => setActiveTab("studio")}><Activity size={18} /> Painel do estúdio</button>\n          <button className={activeTab === "automation" ? "active" : ""} onClick={() => setActiveTab("automation")}><Waves size={18} /> Programação automática</button>
           <button className={activeTab === "stations" ? "active" : ""} onClick={() => setActiveTab("stations")}><Radio size={18} /> Emissoras</button>
           <button className={activeTab === "devices" ? "active" : ""} onClick={() => setActiveTab("devices")}><Headphones size={18} /> Dispositivos</button>
         </nav>
@@ -275,7 +276,7 @@ export default function App() {
         {demoMode && <div className="demo-banner"><CloudOff size={17} /><span><strong>Modo de demonstração.</strong> O player funciona neste navegador. Configure as variáveis Supabase para ativar login, emissoras e sincronização na nuvem.</span></div>}
         {notice && <div className="notice-bar" role="status">{notice}<button onClick={() => setNotice("")}>×</button></div>}
 
-        {activeTab === "stations" && <section className="content-grid">
+        {activeTab === "automation" && <AutoProgramming stationId={station?.id || ""} playlistId={playlist?.id || null} demoMode={demoMode} onCreatePlaylist={createPlaylist} />}\n\n        {activeTab === "stations" && <section className="content-grid">
           <div className="panel form-panel"><div className="panel-heading"><div><span className="eyebrow">GESTÃO DE EMISSORAS</span><h2>Adicionar emissora</h2></div><Radio /></div>
             {demoMode ? <p className="muted">A criação de emissoras será habilitada após conectar o Supabase.</p> : <form onSubmit={createStation}><label>Nome da emissora<input value={stationName} onChange={(e) => setStationName(e.target.value)} placeholder="Ex.: Rádio Cidade FM" required /></label><button className="primary" disabled={busy}><Plus size={17} /> CRIAR EMISSORA</button></form>}
           </div>
