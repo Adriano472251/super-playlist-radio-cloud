@@ -165,7 +165,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(!audio.current)return;
     if(!audio.current.src)await playIndex(indexRef.current);else{try{await audio.current.play();setPlaying(true);}catch{setNotice("Clique novamente para iniciar o áudio.");}}
   };
-  const stop=()=>{audio.current?.pause();if(audio.current)audio.current.currentTime=0;window.speechSynthesis?.cancel();setPlaying(false);setGenerated(false);queueRef.current=[];setElapsed(0);};
+  const stop=()=>{audio.current?.pause();if(audio.current)audio.current.currentTime=0;window.speechSynthesis?.cancel();setPlaying(false);setGenerated(false);queueRef.current=[];setElapsed(0);setIndex(0);};
+  const advance=()=>{if(!generated||!queueRef.current.length){setNotice("Gere a programação antes de avançar.");return;}void playIndex(indexRef.current+1);};
   const speakClock=()=>{
     if(!("speechSynthesis" in window)){setNotice("Este navegador não oferece voz sintetizada.");return;}
     const d=new Date();const hh=String(d.getHours()).padStart(2,"0"),mm=String(d.getMinutes()).padStart(2,"0");
@@ -210,6 +211,16 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   return <section className="auto-program">
     <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>Organize músicas, vinhetas e comerciais. Gere a sequência e deixe o player executar.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
     {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
+    <div className="auto-home-player">
+      <div className="auto-home-player-head"><span className="eyebrow">PLAYER DA PROGRAMAÇÃO</span><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"NO AR":"AGUARDANDO"}</span></div>
+      <div className="auto-marquee" aria-label={current?.title||"A programação aparecerá aqui"}><span>{current?("♫ "+current.title+"  •  "+labels[current.kind]+"  •  PLAYLIST DIGITAL CLOUD     "):"♫ GERE A PROGRAMAÇÃO PARA EXIBIR A PRÓXIMA MÚSICA OU VINHETA     "}</span></div>
+      <div className="auto-home-track"><strong>{current?.title||"Nenhuma faixa no ar"}</strong><small>{current?labels[current.kind]:"Aguardando a geração da sequência"}</small></div>
+      <div className="auto-home-transport">
+        <button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> PLAY</button>
+        <button className="secondary" onClick={stop}><Square size={15}/> STOP</button>
+        <button className="secondary" onClick={advance} disabled={!generated||!queueRef.current.length}><SkipForward size={17}/> AVANÇAR</button>
+      </div>
+    </div>
     {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}
     <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
     <div className="auto-settings">
