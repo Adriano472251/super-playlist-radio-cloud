@@ -9,6 +9,7 @@ const GENRES = ["Gospel","Sertanejo","Funk","Pagode","Samba","Forró","Arrocha",
 type Props = { stationId: string; playlistId: string | null; demoMode: boolean; onCreatePlaylist: () => Promise<void> };
 const labels: Record<Kind,string> = { music: "Músicas", jingle: "Vinhetas", commercial: "Comerciais" };
 const icons = { music: Music2, jingle: Radio, commercial: Megaphone };
+const shuffle = <T,>(items:T[]) => [...items].sort(()=>Math.random()-0.5);
 const fmt = (v:number) => { const s=Math.max(0,Math.floor(v||0)); return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`; };
 const safeName = (v:string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9._-]+/g,"-").slice(-100);
 const durationOf = (file:File) => new Promise<number>(resolve => { const a=document.createElement("audio"); const u=URL.createObjectURL(file); let settled=false; const finish=(d:number)=>{if(settled)return;settled=true;window.clearTimeout(timer);URL.revokeObjectURL(u);resolve(d)}; const timer=window.setTimeout(()=>finish(0),8000); a.preload="metadata";a.onloadedmetadata=()=>finish(Number.isFinite(a.duration)?a.duration:0);a.onerror=()=>finish(0);a.src=u; });
@@ -150,7 +151,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     finally{setBusy(false);}
   };
   const buildQueue=()=>{
-    const {music,jingle,commercial}=library;
+    const music=shuffle(library.music),jingle=shuffle(library.jingle),commercial=shuffle(library.commercial);
     if(!music.length)throw new Error("Adicione pelo menos uma música.");
     const q:Media[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
     const cycles=Math.max(music.length*3,12);
@@ -182,7 +183,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const speakClock=()=>{
     if(!("speechSynthesis" in window)){setNotice("Este navegador não oferece voz sintetizada.");return;}
     const d=new Date();const hh=String(d.getHours()).padStart(2,"0"),mm=String(d.getMinutes()).padStart(2,"0");
-    const utter=new SpeechSynthesisUtterance(`Atenção. Agora são ${hh} horas e ${mm} minutos.`);
+    const utter=new SpeechSynthesisUtterance(`Atenção. Agora são ${hh} horas em ponto.`);
     utter.lang="pt-BR";utter.rate=0.92;utter.pitch=1;
     const voice=voices.find(v=>v.name===clockVoice)||voices[0];if(voice)utter.voice=voice;
     const wasPlaying=!!audio.current&&!audio.current.paused;
@@ -195,7 +196,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     const t=window.setInterval(()=>{
       const d=new Date();setNow(d);setElapsed(Math.floor((Date.now()-startAt.current)/1000));
       const key=`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}-${d.getMinutes()}`;
-      if(d.getMinutes()%10===0&&spokenMinute.current!==key){spokenMinute.current=key;speakClock();}
+      if(d.getMinutes()===0&&spokenMinute.current!==key){spokenMinute.current=key;speakClock();}
     },500);
     return()=>window.clearInterval(t);
   },[generated,clockVoice,voices]);
@@ -222,7 +223,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   };
 
   return <section className="auto-program">
-    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>Organize músicas, vinhetas e comerciais. Gere a sequência e deixe o player executar.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
+    <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>Adicione músicas e vinhetas. O sistema embaralha os arquivos e toca 1 música + 1 vinheta, com Hora Certa a cada hora.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
     {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
     <div className="auto-home-player">
       <div className="auto-home-player-head"><span className="eyebrow">PLAYER DA PROGRAMAÇÃO</span><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"NO AR":"AGUARDANDO"}</span></div>
@@ -243,11 +244,11 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
         <select value={clockVoice} onChange={e=>setClockVoice(e.target.value)}><option value="">Voz padrão em português</option>{voices.map(v=><option key={v.voiceURI} value={v.name}>{v.name}</option>)}</select>
       </div>
     </div>
-    <div className="auto-defaults"><span><Megaphone size={16}/> 1 comercial por intervalo</span><span><Radio size={16}/> 1 vinheta após cada música</span><span><Clock3 size={16}/> Hora Certa a cada 10 minutos</span><span><Mic2 size={16}/> Voz disponível no navegador/Windows</span></div>
+    <div className="auto-defaults"><span><Megaphone size={16}/> 1 comercial por intervalo</span><span><Radio size={16}/> 1 vinheta após cada música</span><span><Clock3 size={16}/> Hora Certa a cada hora</span><span><Mic2 size={16}/> Voz disponível no navegador/Windows</span></div>
     <div className="auto-actions"><button className="primary" onClick={generate} disabled={busy}><Wand2 size={17}/> GERAR PROGRAMAÇÃO</button><button className="auto-start" onClick={()=>void start()} disabled={!generated&&!library.music.length}><Play size={17}/> INICIAR PROGRAMAÇÃO</button><button className="secondary" onClick={()=>{audio.current?.pause();setPlaying(false);}} disabled={!playing}><Pause size={16}/> PAUSAR</button><button className="secondary" onClick={stop}><Square size={15}/> PARAR</button><button className="icon-button" onClick={()=>void load()} title="Atualizar biblioteca"><RefreshCw size={17}/></button></div>
     <div className="auto-now"><div><span className="eyebrow">NO AR NA AUTOMAÇÃO</span><strong>{current?.title||"Aguardando programação"}</strong><small>{current?labels[current.kind]:"Gere uma programação para começar"}</small></div><div className="auto-now-status"><span className={playing?"live-pill playing":"live-pill"}><i/>{playing?"EXECUTANDO":"EM ESPERA"}</span><span>{fmt(elapsed)} DE PROGRAMAÇÃO</span></div></div>
     <div className="auto-queue"><div className="panel-heading"><div><span className="eyebrow">SEQUÊNCIA GERADA</span><h3>Ordem de execução</h3></div><span className="count-badge">{queueRef.current.length} itens</span></div>
-      {queueRef.current.length?queueRef.current.slice(index,index+12).concat(queueRef.current.slice(0,Math.max(0,index+12-queueRef.current.length))).map((item,i)=><div className="auto-queue-row" key={`${item.id}-${i}`}><span>{String(i+1).padStart(2,"0")}</span><strong>{item.title}</strong><small>{labels[item.kind]}</small></div>):<div className="auto-empty">A sequência aparecerá aqui após clicar em Gerar Programação.</div>}
+      {queueRef.current.length?queueRef.current.slice(index,index+12).concat(queueRef.current.slice(0,Math.max(0,index+12-queueRef.current.length))).map((item,i)=><div className="auto-queue-row" key={`${item.id}-${i}`}><span>{String(i+1).padStart(2,"0")}</span><strong>{item.title}</strong><small>{labels[item.kind]}</small></div>):<div className="auto-empty">A sequência embaralhada de músicas e vinhetas aparecerá aqui após gerar a programação.</div>}
     </div>
     <audio ref={audio} onEnded={onEnded} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} />
     <p className="auto-footnote"><Volume2 size={15}/> A programação toca enquanto esta página estiver aberta. A Hora Certa usa a síntese de voz disponível no navegador; mantenha o computador ligado e o navegador aberto para a automação.</p>
