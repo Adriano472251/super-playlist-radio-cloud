@@ -183,11 +183,11 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     const localMusic:QueueItem[]=shuffle([...library.music]);
     const netMusic:QueueItem[]=youtubeEnabled?shuffle(youtubeVideos.map(v=>({id:v.id,title:v.title,url:"",duration_seconds:0,kind:"youtube" as const,videoId:v.videoId}))):[];
     const music:QueueItem[]=[];let localIndex=0,netIndex=0;
-    while(localIndex<localMusic.length||netIndex<netMusic.length){
+    while(localIndex<localMusic.length){
       for(let n=0;n<youtubeMixEvery&&localIndex<localMusic.length;n++)music.push(localMusic[localIndex++]);
       if(netIndex<netMusic.length)music.push(netMusic[netIndex++]);
-      if(localIndex>=localMusic.length&&netIndex<netMusic.length)music.push(netMusic[netIndex++]);
     }
+    while(netIndex<netMusic.length)music.push(netMusic[netIndex++]);
     const jingle=shuffle(library.jingle),commercial=shuffle(library.commercial);
     if(!music.length)throw new Error("Adicione músicas à biblioteca ou carregue e ative o MiniNet do YouTube.");
     if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta para gerar a sequência 1 música + 1 vinheta + 1 fala da Talita.");
