@@ -272,7 +272,7 @@ export default function App() {
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><div><span className="eyebrow">CENTRAL DE CONTROLE</span><h1>{activeTab === "studio" ? "Estúdio Cloud" : activeTab === "stations" ? "Minhas emissoras" : "Dispositivos conectados"}</h1></div><div className="top-actions"><span className="live-pill"><i /> SISTEMA ONLINE</span><button className="icon-button" onClick={() => void refresh()} title="Atualizar"><RefreshCw size={18} /></button></div></header>
+        <header className="topbar"><div><span className="eyebrow">CENTRAL DE CONTROLE</span><h1>{activeTab === "studio" ? "Estúdio Cloud" : activeTab === "stations" ? "Minhas emissoras" : activeTab === "devices" ? "Dispositivos conectados" : "Programação automática"}</h1></div><div className="top-actions"><span className="live-pill"><i /> SISTEMA ONLINE</span><button className="icon-button" onClick={() => void refresh()} title="Atualizar"><RefreshCw size={18} /></button></div></header>
         {demoMode && <div className="demo-banner"><CloudOff size={17} /><span><strong>Modo de demonstração.</strong> O player funciona neste navegador. Configure as variáveis Supabase para ativar login, emissoras e sincronização na nuvem.</span></div>}
         {notice && <div className="notice-bar" role="status">{notice}<button onClick={() => setNotice("")}>×</button></div>}
 
