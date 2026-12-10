@@ -40,7 +40,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(demoMode||!supabase){setSharedCatalog([]);setLibrary({music:[],jingle:[],commercial:[]});return;}
     const {data:catalog,error:catalogError}=await supabase.from("pdcloud_shared_music").select("id,title,genre,storage_path,duration_seconds,uploaded_by").order("title",{ascending:true});
     if(catalogError){setNotice(catalogError.message);return;}
-    setSharedCatalog((catalog||[]) as SharedMedia[]);
+    setSharedCatalog((catalog||[]).map((row:any)=>({...row,url:"",kind:"music"})) as SharedMedia[]);
     if(!stationId){setLibrary({music:[],jingle:[],commercial:[]});return;}
     const {data:selections,error:selectionError}=await supabase.from("pdcloud_station_music").select("music_id").eq("station_id",stationId);
     if(selectionError){setNotice(selectionError.message);return;}
