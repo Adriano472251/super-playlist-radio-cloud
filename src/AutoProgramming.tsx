@@ -33,15 +33,19 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const localUrls=useRef<string[]>([]);
 
   const load=useCallback(async()=>{
-    if(demoMode||!supabase||!playlistId){setLibrary({music:[],jingle:[],commercial:[]});return;}
-    const {data,error}=await supabase.from("playlist_items").select("id,title,duration_seconds,storage_path,position,media_type").eq("playlist_id",playlistId).order("position",{ascending:true});
+    if(demoMode||!supabase||!stationId){setLibrary({music:[],jingle:[],commercial:[]});return;}
+    const {data:lists,error:listError}=await supabase.from("playlists").select("id").eq("station_id",stationId);
+    if(listError){setNotice(listError.message);return;}
+    const ids=(lists||[]).map((x:any)=>x.id);
+    if(!ids.length){setLibrary({music:[],jingle:[],commercial:[]});return;}
+    const {data,error}=await supabase.from("playlist_items").select("id,title,duration_seconds,storage_path,position,media_type").in("playlist_id",ids).order("position",{ascending:true});
     if(error){setNotice(error.message);return;}
     const rows:Media[]=await Promise.all((data||[]).map(async(row:any)=>{
       const signed=row.storage_path?await supabase!.storage.from("cloud-audio").createSignedUrl(row.storage_path,3600):{data:null};
       return {id:row.id,title:row.title,duration_seconds:row.duration_seconds||0,storage_path:row.storage_path,url:signed.data?.signedUrl||"",kind:(row.media_type||"music") as Kind};
     }));
     setLibrary({music:rows.filter(x=>x.kind==="music"),jingle:rows.filter(x=>x.kind==="jingle"),commercial:rows.filter(x=>x.kind==="commercial")});
-  },[demoMode,playlistId]);
+  },[demoMode,stationId]);
 
   useEffect(()=>{void load();},[load]);
   useEffect(()=>{const update=()=>setNow(new Date());const t=window.setInterval(update,1000);return()=>window.clearInterval(t);},[]);
@@ -50,15 +54,20 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
 
   const addFiles=async(kind:Kind,event:ChangeEvent<HTMLInputElement>)=>{
     const files=Array.from(event.target.files||[]);event.target.value="";if(!files.length)return;
+    const valid=files.filter(file=>file.type.startsWith("audio/")||/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name));
+    if(!valid.length){setNotice("Selecione arquivos de áudio compatíveis.");return;}
+    const limits:Record<Kind,number>={music:1000,jingle:30,commercial:100};
+    const remaining=limits[kind]-library[kind].length;
+    if(valid.length>remaining){setNotice("Limite da pasta "+labels[kind]+": "+limits[kind]+" arquivos. Restam "+Math.max(0,remaining)+" vaga(s).");return;}
     setBusy(true);setNotice("");
     try{
       const added:Media[]=[];
-      for(const file of files){
-        if(!(file.type.startsWith("audio/")||/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)))continue;
+      for(const file of valid){
         const seconds=await durationOf(file);
         if(demoMode){const url=URL.createObjectURL(file);localUrls.current.push(url);added.push({id:crypto.randomUUID(),title:file.name,url,duration_seconds:seconds,kind});continue;}
         if(!supabase||!stationId||!playlistId)throw new Error("Selecione uma emissora e uma playlist antes de enviar os arquivos.");
-        const path=`${stationId}/${playlistId}/${kind}/${crypto.randomUUID()}-${safeName(file.name)}`;
+        const folder:Record<Kind,string>={music:"Musicas",jingle:"Vinhetas",commercial:"Comerciais"};
+        const path=stationId+"/"+folder[kind]+"/"+crypto.randomUUID()+"-"+safeName(file.name);
         const up=await supabase.storage.from("cloud-audio").upload(path,file,{contentType:file.type||"audio/mpeg",upsert:false});
         if(up.error)throw up.error;
         const row=await supabase.from("playlist_items").insert({playlist_id:playlistId,title:file.name,storage_path:path,duration_seconds:Math.round(seconds),position:library[kind].length+added.length,media_type:kind}).select("id").single();
@@ -67,7 +76,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
         added.push({id:row.data.id,title:file.name,url:signed.data?.signedUrl||"",storage_path:path,duration_seconds:seconds,kind});
       }
       setLibrary(prev=>({...prev,[kind]:[...prev[kind],...added]}));
-      setNotice(`${added.length} arquivo(s) adicionados em ${labels[kind].toLowerCase()}.`);
+      setNotice(added.length+" arquivo(s) adicionados em "+labels[kind].toLowerCase()+".");
     }catch(e){setNotice(e instanceof Error?e.message:"Falha ao adicionar arquivos.");}
     finally{setBusy(false);}
   };
@@ -119,16 +128,16 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     const t=window.setInterval(()=>{
       const d=new Date();setNow(d);setElapsed(Math.floor((Date.now()-startAt.current)/1000));
       const key=`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}-${d.getMinutes()}`;
-      if(d.getMinutes()%10===0&&d.getSeconds()===0&&spokenMinute.current!==key){spokenMinute.current=key;speakClock();}
+      if(d.getMinutes()%10===0&&spokenMinute.current!==key){spokenMinute.current=key;speakClock();}
     },500);
     return()=>window.clearInterval(t);
   },[generated,clockVoice,voices]);
   const current=queueRef.current[index]||null;
   const onEnded=()=>{if(!generated)return;void playIndex(indexRef.current+1);};
   const renderLibrary=(kind:Kind)=>{
-    const Icon=icons[kind];return <div className="auto-library-card" key={kind}>
-      <div className="auto-library-head"><div className="auto-kind-icon"><Icon size={19}/></div><div><strong>{labels[kind]}</strong><small>{library[kind].length} arquivo(s)</small></div></div>
-      <label className="auto-upload"><Upload size={15}/>{busy?"ENVIANDO...":"ADICIONAR ARQUIVOS"}<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy} onChange={e=>void addFiles(kind,e)}/></label>
+    const Icon=icons[kind];const limits:Record<Kind,number>={music:1000,jingle:30,commercial:100};return <div className="auto-library-card" key={kind}>
+      <div className="auto-library-head"><div className="auto-kind-icon"><Icon size={19}/></div><div><strong>{labels[kind]}</strong><small>{library[kind].length} de {limits[kind]} arquivo(s)</small></div></div>
+      <label className="auto-upload"><Upload size={15}/>{busy?"ENVIANDO...":"ADICIONAR ARQUIVOS"}<input type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple disabled={busy||library[kind].length>=limits[kind]} onChange={e=>void addFiles(kind,e)}/></label>
       <div className="auto-file-list">{library[kind].length?library[kind].map((f,i)=><div className="auto-file" key={f.id}><span>{String(i+1).padStart(2,"0")}</span><strong title={f.title}>{f.title}</strong><small>{fmt(f.duration_seconds)}</small></div>):<div className="auto-empty">Nenhum arquivo adicionado.</div>}</div>
     </div>;
   };
@@ -136,7 +145,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   return <section className="auto-program">
     <div className="auto-intro"><div><span className="eyebrow">AUTOMAÇÃO DE RÁDIO</span><h2>Programação Automática</h2><p>Organize músicas, vinhetas e comerciais. Gere a sequência e deixe o player executar.</p></div><div className="auto-clock"><Clock3 size={19}/><strong>{now.toLocaleTimeString("pt-BR")}</strong><small>HORÁRIO AUTOMÁTICO DO COMPUTADOR</small></div></div>
     {notice&&<div className="notice-bar">{notice}<button onClick={()=>setNotice("")}>×</button></div>}
-    {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}\n    <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
+    {!demoMode && !playlistId && <div className="notice-bar">Crie ou selecione uma playlist da emissora antes de adicionar os arquivos. <button onClick={() => void onCreatePlaylist()}>CRIAR PLAYLIST</button></div>}
+    <div className="auto-library-grid">{(["music","jingle","commercial"] as Kind[]).map(renderLibrary)}</div>
     <div className="auto-settings">
       <div><span className="eyebrow">INTERVALO COMERCIAL</span><h3>Quando inserir os comerciais?</h3><p>O comercial entra ao final da faixa em andamento, seguido de uma vinheta.</p></div>
       <div className="auto-controls">
