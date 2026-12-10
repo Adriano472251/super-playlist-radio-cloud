@@ -126,9 +126,24 @@ export default function App() {
         ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
         : await supabase.auth.signUp({ email: email.trim(), password });
       if (result.error) throw result.error;
-      if (authMode === "signup" && !result.data.session) setNotice("Cadastro recebido. Confirme seu e-mail para entrar.");
+      if (authMode === "signup" && !result.data.session) setNotice("Cadastro criado. Se o acesso não abrir automaticamente, verifique a configuração de confirmação de e-mail do projeto.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível autenticar."); }
     finally { setBusy(false); }
+  };
+
+  const signInWithGoogle = async () => {
+    if (!supabase) return;
+    setBusy(true); setNotice("");
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin + window.location.pathname },
+      });
+      if (error) throw error;
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Não foi possível entrar com Google.");
+      setBusy(false);
+    }
   };
 
   const createStation = async (event: FormEvent) => {
@@ -242,6 +257,10 @@ export default function App() {
         <span className="eyebrow">{authMode === "login" ? "BEM-VINDO DE VOLTA" : "COMECE AGORA"}</span>
         <h2>{authMode === "login" ? "Acesse sua conta" : "Crie sua conta"}</h2>
         <p>Entre para abrir o painel da sua emissora.</p>
+        <button className="secondary wide google-button" type="button" onClick={() => void signInWithGoogle()} disabled={busy}>
+          <span className="google-g">G</span> CONTINUAR COM GOOGLE
+        </button>
+        <div className="auth-divider"><span>OU ENTRE COM E-MAIL</span></div>
         <label>E-mail<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="voce@sua-radio.com.br" /></label>
         <label>Senha<input type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} placeholder="Mínimo de 8 caracteres" /></label>
         {notice && <div className="notice">{notice}</div>}
