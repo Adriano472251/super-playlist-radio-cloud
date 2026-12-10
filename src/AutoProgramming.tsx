@@ -5,7 +5,8 @@ import { supabase } from "./lib/supabase";
 type Kind = "music" | "jingle" | "commercial";
 type Media = { id: string; title: string; url: string; duration_seconds: number; storage_path?: string | null; kind: Kind };
 type SharedMedia = Media & { genre: string; uploaded_by: string };
-type QueueItem = Media | { id: string; title: string; url: string; duration_seconds: number; kind: "talita"; speechText: string } | { id: string; title: string; url: string; duration_seconds: number; kind: "youtube"; videoId: string };
+type SpeakerStyle = "talita" | "caipira";
+type QueueItem = Media | { id: string; title: string; url: string; duration_seconds: number; kind: "talita"; speechText: string } | { id: string; title: string; url: string; duration_seconds: number; kind: "youtube"; videoId: string; playlistIndex: number };
 declare global { interface Window { YT?: any; onYouTubeIframeAPIReady?: () => void } }
 const GENRES = ["Gospel","Sertanejo","Funk","Pagode","Samba","Forró","Arrocha","Axé","Pop Nacional","Pop Internacional","Rock Nacional","Rock Internacional","MPB","Gaúcha/Regional","Eletrônica","Dance","Hip-Hop/Rap","Reggae","Brega","Flashback"];
 type Props = { stationId: string; playlistId: string | null; demoMode: boolean; onCreatePlaylist: () => Promise<void> };
@@ -37,6 +38,8 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   const [youtubePlaylistId,setYoutubePlaylistId]=useState("");
   const [youtubeEnabled,setYoutubeEnabled]=useState(true);
   const [youtubeMixEvery,setYoutubeMixEvery]=useState(2);
+  const [speakerStyle,setSpeakerStyle]=useState<SpeakerStyle>("talita");
+  const [activeYoutubeTitle,setActiveYoutubeTitle]=useState("");
   const [youtubeVideos,setYoutubeVideos]=useState<Array<{id:string;title:string;videoId:string}>>([]);
   const [youtubeReady,setYoutubeReady]=useState(false);
   const youtubeHost=useRef<HTMLDivElement>(null);
@@ -58,12 +61,14 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   },[]);
   useEffect(()=>{
     if(!youtubeReady||!youtubeHost.current||youtubePlayer.current)return;
-    youtubePlayer.current=new window.YT.Player(youtubeHost.current,{height:"180",width:"320",videoId:"",playerVars:{controls:1,rel:0,playsinline:1},events:{onStateChange:(event:any)=>{if(event.data===window.YT.PlayerState.ENDED&&generatedRef.current)void playIndex(indexRef.current+1);if(event.data===window.YT.PlayerState.PLAYING)setPlaying(true);if(event.data===window.YT.PlayerState.PAUSED)setPlaying(false);},onReady:()=>setYoutubePlayerReady(true)}});
+    youtubePlayer.current=new window.YT.Player(youtubeHost.current,{height:"180",width:"320",videoId:"",playerVars:{controls:1,rel:0,playsinline:1},events:{onStateChange:(event:any)=>{if(event.data===window.YT.PlayerState.ENDED&&generatedRef.current)void playIndex(indexRef.current+1);if(event.data===window.YT.PlayerState.PLAYING){setPlaying(true);const data=youtubePlayer.current?.getVideoData?.();if(data?.title){setActiveYoutubeTitle(data.title);const current=queueRef.current[indexRef.current];if(current?.kind==="youtube")current.title=data.title;}}if(event.data===window.YT.PlayerState.PAUSED)setPlaying(false);},onReady:()=>setYoutubePlayerReady(true)}});
   },[youtubeReady]);
   useEffect(()=>{
     if(!youtubePlaylistId||!youtubePlayer.current||!youtubePlayerReady)return;
-    youtubePlayer.current.cuePlaylist({listType:"playlist",list:youtubePlaylistId});
-    const check=window.setInterval(()=>{const ids=youtubePlayer.current?.getPlaylist?.()||[];if(ids.length){setYoutubeVideos(ids.map((videoId:string,i:number)=>({id:`yt-${videoId}`,title:`YouTube · Faixa ${i+1}`,videoId})));window.clearInterval(check);setNotice(ids.length+" vídeos da playlist do YouTube carregados. Agora gere a programação.");}},500);
+    setYoutubeVideos([]);setNotice("MiniNet: lendo a playlist do YouTube e montando a lista de faixas...");
+    youtubePlayer.current.cuePlaylist({listType:"playlist",list:youtubePlaylistId,index:0});
+    let lastLength=0,stableReads=0,reads=0;
+    const check=window.setInterval(()=>{reads++;const ids=(youtubePlayer.current?.getPlaylist?.()||[]) as string[];if(ids.length){setYoutubeVideos(ids.map((videoId:string,i:number)=>({id:`yt-${i}-${videoId}`,title:`Faixa ${String(i+1).padStart(3,"0")} · YouTube`,videoId})));if(ids.length===lastLength)stableReads++;else stableReads=0;lastLength=ids.length;if(stableReads>=4||reads>=120){window.clearInterval(check);setNotice(`MiniNet carregado: ${ids.length} faixa(s) na lista separada. Gere a programação para misturar com a rádio.`);}}else if(reads>=120){window.clearInterval(check);setNotice("O YouTube não disponibilizou a lista. Confira se o link é público e se a playlist permite incorporação.");}},500);
     return()=>window.clearInterval(check);
   },[youtubePlaylistId,youtubeReady,youtubePlayerReady]);
 
@@ -181,7 +186,7 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
   };
   const buildQueue=()=>{
     const localMusic:QueueItem[]=shuffle([...library.music]);
-    const netMusic:QueueItem[]=youtubeEnabled?shuffle(youtubeVideos.map(v=>({id:v.id,title:v.title,url:"",duration_seconds:0,kind:"youtube" as const,videoId:v.videoId}))):[];
+    const netMusic:QueueItem[]=youtubeEnabled?youtubeVideos.map((v,playlistIndex)=>({id:v.id,title:v.title,url:"",duration_seconds:0,kind:"youtube" as const,videoId:v.videoId,playlistIndex})):[];
     const music:QueueItem[]=[];let localIndex=0,netIndex=0;
     while(localIndex<localMusic.length){
       for(let n=0;n<youtubeMixEvery&&localIndex<localMusic.length;n++)music.push(localMusic[localIndex++]);
@@ -192,11 +197,11 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(!music.length)throw new Error("Adicione músicas à biblioteca ou carregue e ative o MiniNet do YouTube.");
     if(!jingle.length)throw new Error("Adicione pelo menos uma vinheta para gerar a sequência 1 música + 1 vinheta + 1 fala da Talita.");
     const q:QueueItem[]=[];let musicSeconds=0;let adAt=interval*60;let mi=0,ji=0,ci=0;
-    const cycles=Math.max(music.length*3,12);
+    const cycles=music.length;
     for(let n=0;n<cycles;n++){
       const m=music[mi++%music.length];q.push(m);musicSeconds+=m.duration_seconds||180;
       q.push(jingle[ji++%jingle.length]);
-      q.push({id:`talita-${n}`,title:"Talita — chamada da programação",url:"",duration_seconds:0,kind:"talita",speechText:"Você está ouvindo a Playlist Digital Cloud. Música boa e programação feita para você. Fique ligado!"});
+      q.push({id:`locutor-${n}`,title:speakerStyle==="caipira"?"Caipira Louco — chamada da programação":"Talita — chamada da programação",url:"",duration_seconds:0,kind:"talita",speechText:speakerStyle==="caipira"?"Ô trem bão, minha gente! Cê tá ligado na Playlist Digital Cloud, a rádio que não deixa ninguém parado! Segura essa próxima moda boa e fica com a gente, sô!":"Você está ouvindo a Playlist Digital Cloud. Música boa e programação feita para você. Fique ligado!"});
       if(commercial.length&&musicSeconds>=adAt){q.push(commercial[ci++%commercial.length]);adAt+=interval*60;}
     }
     return q;
@@ -209,14 +214,14 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     if(item.kind==="youtube"){
       audio.current?.pause();window.speechSynthesis?.cancel();
       if(!youtubePlayer.current){setNotice("O player oficial do YouTube ainda está carregando. Aguarde alguns segundos e tente novamente.");return;}
-      youtubePlayer.current.loadVideoById(item.videoId);setPlaying(true);return;
+      setActiveYoutubeTitle(item.title);youtubePlayer.current.playVideoAt(item.playlistIndex);setPlaying(true);return;
     }
     youtubePlayer.current?.stopVideo?.();
     if(item.kind==="talita"){
       if(!("speechSynthesis" in window)){setNotice("A fala da Talita precisa de um mecanismo de voz em português neste navegador.");void playIndex(normalized+1);return;}
       const utter=new SpeechSynthesisUtterance(item.speechText);
-      utter.lang="pt-BR";utter.rate=0.94;utter.pitch=1.04;
-      const talitaVoice=voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang));
+      utter.lang="pt-BR";utter.rate=speakerStyle==="caipira"?0.88:0.94;utter.pitch=speakerStyle==="caipira"?0.78:1.04;
+      const talitaVoice=speakerStyle==="caipira"?(voices.find(v=>/antonio|daniel|felipe|paulo|male|mascul/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang))):(voices.find(v=>/talita/i.test(v.name))||voices.find(v=>v.name===clockVoice)||voices.find(v=>/pt[-_]BR/i.test(v.lang)));
       if(talitaVoice)utter.voice=talitaVoice;
       utter.onstart=()=>setPlaying(true);
       utter.onend=()=>{setPlaying(false);void playIndex(indexRef.current+1);};
@@ -228,9 +233,9 @@ export default function AutoProgramming({ stationId, playlistId, demoMode, onCre
     try{await audio.current.play();setPlaying(true);}catch{setPlaying(false);setNotice("O navegador bloqueou o áudio. Clique em INICIAR PROGRAMAÇÃO para liberar a reprodução.");}
   };
   const addYoutubePlaylist=()=>{
-    const match=youtubeUrl.match(/[?&]list=([a-zA-Z0-9_-]+)/);
-    if(!match){setNotice("Cole o link de uma playlist do YouTube (com o parâmetro list=...).");return;}
-    setYoutubeVideos([]);setYoutubePlaylistId(match[1]);setNotice("Carregando a lista oficial do YouTube...");
+    const match=youtubeUrl.match(/[?&]list=([a-zA-Z0-9_-]+)/)||youtubeUrl.match(/youtu\\.be\\/[^?]+\\?.*list=([a-zA-Z0-9_-]+)/);
+    if(!match){setNotice("Cole o link de uma playlist do YouTube que contenha o código list=...");return;}
+    youtubePlayer.current?.stopVideo?.();setYoutubeVideos([]);setYoutubePlaylistId(match[1]);setNotice("Carregando a playlist completa no MiniNet...");
   };
   const generate=()=>{
     try{
