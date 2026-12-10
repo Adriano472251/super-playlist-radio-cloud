@@ -45,3 +45,20 @@
 .auto-upload-progress-top span,.auto-upload-progress small{color:var(--muted,#9ca3af);font-size:11px}
 .auto-upload-progress-track{height:8px;overflow:hidden;border-radius:99px;background:rgba(148,163,184,.2)}
 .auto-upload-progress-track span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#22c55e,#38bdf8);transition:width .25s ease}
+
+
+/* Persistent radio automation and YouTube playlist controls */
+.auto-generate-top{margin-top:14px;display:inline-flex;align-items:center;gap:8px;padding:13px 17px;font-weight:900;letter-spacing:.4px}
+.auto-youtube-box{display:grid;gap:12px;padding:17px 19px;border:1px solid #315b42;border-radius:14px;background:var(--panel)}
+.auto-youtube-box>div:first-child{display:grid;gap:5px}
+.auto-youtube-box>div:first-child strong{font-size:13px}
+.auto-youtube-box small{color:var(--muted);font-size:10px}
+.auto-youtube-input{display:flex;gap:9px;flex-wrap:wrap}
+.auto-youtube-input input{flex:1;min-width:220px;background:#101d18;color:#e4f1e9;border:1px solid var(--line);border-radius:8px;padding:11px 12px;font-size:11px}
+.auto-youtube-input button{white-space:nowrap}
+.youtube-player-frame{width:min(100%,320px);min-height:180px;overflow:hidden;border-radius:10px;background:#080d0a}
+.youtube-player-frame iframe{display:block;max-width:100%}
+.auto-library-details{border:1px solid var(--line);border-radius:12px;background:rgba(16,29,24,.5);padding:13px 15px}
+.auto-library-details summary{cursor:pointer;color:#a5dfba;font-size:10px;font-weight:900;letter-spacing:.6px}
+.auto-library-details[open] summary{margin-bottom:14px}
+@media(max-width:760px){.auto-intro{align-items:flex-start;flex-direction:column}.auto-clock{min-width:0}.auto-youtube-input{flex-direction:column}.auto-youtube-input input{min-width:0;width:100%}}
